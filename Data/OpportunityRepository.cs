@@ -235,6 +235,10 @@ public class OpportunityRepository
         lock (_lock) return EnsureCache().Where(o => o.Id == id).Select(Clone).FirstOrDefault();
     }
 
+    /// <summary>Alguma oportunidade foi gravada ou apagada (a base do Copilot se regrava em seguida).</summary>
+    public event Action? Mudou;
+    private void Avisar() { try { Mudou?.Invoke(); } catch { /* quem escuta não derruba a gravação */ } }
+
     // Grava várias oportunidades num único arquivo Parquet (usado no seed).
     public void SaveMany(IEnumerable<Opportunity> opps)
     {
@@ -242,6 +246,7 @@ public class OpportunityRepository
         if (rows.Count == 0) return;
         _store.WriteBatch(Entity, rows);
         lock (_lock) { _cache = null; } // recarrega na próxima leitura
+        Avisar();
     }
 
     public void Save(Opportunity o)
@@ -255,6 +260,7 @@ public class OpportunityRepository
             cache.RemoveAll(x => x.Id == o.Id);
             cache.Add(Clone(o));
         }
+        Avisar();
     }
 
     private static KeyValuePair<string, object?>[] Row(Opportunity o) =>
@@ -328,6 +334,7 @@ public class OpportunityRepository
     {
         _store.WriteRow(Entity, new KeyValuePair<string, object?>[] { new("id", id) }, deleted: true);
         lock (_lock) { EnsureCache().RemoveAll(x => x.Id == id); }
+        Avisar();
     }
 
     // Oportunidades DEMONSTRATIVAS têm Id "opp-<número>". As reais são "imp-*"

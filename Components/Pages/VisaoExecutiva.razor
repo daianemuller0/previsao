@@ -8,6 +8,7 @@
 @inject FiltroMemoria Filtros
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject BaseCopilotService Copilot
 @implements IDisposable
 
 @{
@@ -40,6 +41,7 @@
         <p class="subtitle">
             @XMesLongo(_month) @T("de ", "")@_year · @(_en ? $"Q{_quarter}" : $"{_quarter}º trimestre") · Howden Brasil · @_currency@(TaxaTelaAtiva is double tt ? $" (R$ ÷ {XDec4(tt)}, {T("taxa digitada na tela", "rate entered on screen")})" : "")<br />
             @T("Última consolidação", "Last consolidation") @(_en ? _updated.ToString("MM/dd/yyyy 'at' HH:mm", EnUs) : _updated.ToString("dd/MM/yyyy 'às' HH:mm"))
+            @if (_isAdmin && _copilotMsg is not null) { <br /><span style="color:var(--pos,#1f9254)">@_copilotMsg</span> }
         </p>
     </div>
     <div class="page-actions">
@@ -61,6 +63,13 @@
         }
         <button class="btn-ghost" @onclick='() => JS.InvokeVoidAsync("presentation.start")' title="@T("Modo apresentação — tela cheia + rolagem automática (espaço pausa, Esc sai)", "Presentation mode — full screen + auto scroll (space pauses, Esc exits)")">@Icons.Svg("play")@T("Apresentação", "Presentation")</button>
         <button class="btn-ghost" title="@T("Exportar as oportunidades do recorte atual (respeita os filtros da página)", "Export the opportunities in the current selection (follows the page filters)")" @onclick="ExportarFiltradas">@Icons.Svg("download")@T("Exportar", "Export")</button>
+        @if (_isAdmin)
+        {
+            @* admin: atualiza na hora o relatório da previsão que o agente do Copilot lê (Excel na pasta do SharePoint) *@
+            <button class="btn-ghost" disabled="@_gravandoCopilot"
+                    title="@(Copilot.PastaOk ? T($"Atualizar agora o relatório da previsão do Copilot ({Copilot.Pasta}). Ele também se atualiza sozinho 30 s depois de cada alteração.", $"Update the Copilot forecast report now ({Copilot.Pasta}). It also updates by itself 30 s after each change.") : T("Pasta do Copilot não configurada neste computador (appsettings: Copilot:Pasta).", "Copilot folder not set on this computer (appsettings: Copilot:Pasta)."))"
+                    @onclick="AtualizarCopilot">@Icons.Svg("import")@(_gravandoCopilot ? T("Atualizando…", "Updating…") : T("Atualizar Copilot", "Update Copilot"))</button>
+        }
         @* Montar a página: arrastar os painéis e escolher a largura de cada um. *@
         <button class="btn-ghost @(_organizando ? "active" : "")" title="@T("Arrastar os painéis para montar a página do seu jeito", "Drag the panels to arrange the page your way")" @onclick="AlternarOrganizar">@Icons.Svg("layers")@(_organizando ? T("Concluir", "Done") : T("Organizar", "Arrange"))</button>
         @if (_organizando)
@@ -1161,6 +1170,27 @@
     // ---- gráficos de barras: ordem (arraste) e espessura, por usuário --------
     private string _login = "";
 
+    // ---- relatório da previsão para o agente do Copilot (botão do admin) ----
+    private bool _isAdmin, _gravandoCopilot;
+    private async Task AtualizarCopilot()
+    {
+        _gravandoCopilot = true;
+        try
+        {
+            if (Copilot.PastaOk) await Task.Run(() => Copilot.Gravar());
+            else
+            {
+                // sem pasta neste computador: baixa o Excel para subir à mão no SharePoint
+                var bytes = await Task.Run(() => Copilot.Gerar());
+                await JS.InvokeVoidAsync("appDownload", BaseCopilotService.NomeArquivo,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Convert.ToBase64String(bytes));
+            }
+        }
+        finally { _gravandoCopilot = false; }
+        _copilotMsg = Copilot.PastaOk ? Copilot.UltimaMensagem : T("Pasta do Copilot não configurada neste computador: o relatório foi baixado.", "Copilot folder not set on this computer: the report was downloaded.");
+    }
+    private string? _copilotMsg;
+
     // ---- idioma da tela (botão PT/EN ao lado da moeda; guardado por login) ----
     private bool _en;
     private const string ChaveIdioma = "visao_executiva_idioma";
@@ -1277,6 +1307,7 @@
         {
             var user = (await AuthState).User;
             _scope = AccessScope.Resolve(user);
+            _isAdmin = user.IsInRole("admin");
             _login = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
                      ?? user.Identity?.Name ?? "";
             _chart.Clear();          // o 1º render acontece antes daqui: recarrega já com o login
