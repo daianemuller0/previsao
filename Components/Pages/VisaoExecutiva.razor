@@ -65,7 +65,7 @@
         <button class="btn-ghost" title="@T("Exportar as oportunidades do recorte atual (respeita os filtros da página)", "Export the opportunities in the current selection (follows the page filters)")" @onclick="ExportarFiltradas">@Icons.Svg("download")@T("Exportar", "Export")</button>
         @if (_isAdmin)
         {
-            @* admin: atualiza na hora o relatório da previsão que o agente do Copilot lê (Excel + JSON na pasta do SharePoint) *@
+            @* admin: atualiza na hora o relatório da previsão que o agente do Copilot lê (Excel na pasta do SharePoint) *@
             <button class="btn-ghost" disabled="@_gravandoCopilot"
                     title="@(Copilot.PastaOk ? T($"Atualizar agora o relatório da previsão do Copilot ({Copilot.Pasta}). Ele também se atualiza sozinho 30 s depois de cada alteração.", $"Update the Copilot forecast report now ({Copilot.Pasta}). It also updates by itself 30 s after each change.") : T("Pasta do Copilot não configurada neste computador (appsettings: Copilot:Pasta).", "Copilot folder not set on this computer (appsettings: Copilot:Pasta)."))"
                     @onclick="AtualizarCopilot">@Icons.Svg("import")@(_gravandoCopilot ? T("Atualizando…", "Updating…") : T("Atualizar Copilot", "Update Copilot"))</button>

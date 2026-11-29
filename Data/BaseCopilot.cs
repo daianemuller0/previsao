@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using ClosedXML.Excel;
 using HowdenSalesForecast.Models;
 using Microsoft.Extensions.Configuration;
@@ -10,10 +8,11 @@ namespace HowdenSalesForecast.Data;
 // ---------------------------------------------------------------------------
 // Relatório da previsão de vendas para o agente do Copilot: os dados da Visão
 // Executiva (oportunidades do CRM — planilhas NB e AFM já unidas e limpas pelo
-// sistema — e o que cada vendedor indicou na previsão), em dois formatos com o
-// MESMO conteúdo:
-//   Base_Previsao_NB_AFM.xlsx   abas Leia-me · Funil por vendedor e etapa · Funil por etapa · Oportunidades
-//   Base_Previsao_NB_AFM.json   { leiaMe, funilPorVendedorEEtapa[], funilPorEtapa[], oportunidades[] }
+// sistema — e o que cada vendedor indicou na previsão), num arquivo só:
+//   Base_Previsao_NB_AFM.xlsx   abas Leia-me · Funil por vendedor e etapa · Funil por etapa ·
+//                               Funil por mês de fechamento · Resumos · Oportunidades
+// Só o Excel vai para a pasta: o agente lê tudo o que está nela a cada pergunta, e um
+// segundo arquivo com o mesmo conteúdo (o JSON de antes) só deixava a resposta mais lenta.
 // Duas análises lado a lado: o FUNIL COMPLETO (todas as oportunidades) e o FUNIL
 // INDICADO (só as que o vendedor indicou na previsão), por vendedor e etapa.
 // É o que permite perguntar ao agente, por exemplo, "quanto o André tem em
@@ -33,7 +32,8 @@ namespace HowdenSalesForecast.Data;
 public sealed class BaseCopilotService : IDisposable
 {
     public const string NomeArquivo = "Base_Previsao_NB_AFM.xlsx";
-    public const string NomeJson = "Base_Previsao_NB_AFM.json";
+    /// <summary>Arquivo das versões antigas (mesmo conteúdo do Excel): é apagado da pasta para o agente responder mais rápido.</summary>
+    private const string NomeJsonAntigo = "Base_Previsao_NB_AFM.json";
     private static readonly CultureInfo Br = new("pt-BR");
     private static readonly TimeSpan Espera = TimeSpan.FromSeconds(30);
     private readonly IConfiguration _cfg;
@@ -142,6 +142,8 @@ public sealed class BaseCopilotService : IDisposable
         ("Datas", "Data prevista de fechamento = Close Date do CRM. Mês previsto (aaaa-mm) e Ano previsto servem para perguntas como \"o que temos para fechar em dezembro de 2026?\" ou \"maiores projetos de 2027\". Para \"fechar\", use só Situação = Em aberto. A aba Funil por mês de fechamento resume, por mês, o que está em aberto e o que foi indicado na previsão."),
         ("Resumos", "Aba Resumos: totais prontos (funil completo, em aberto, indicado, não indicado, % indicado, chance de conversão em aberto) por Dimensão = Total, Vendedor, Setor, Etapa, Situação, Categoria da previsão, Ano previsto, Mês previsto, Cliente, Mercado, País, Produto, Business Unit, Vendedor × Setor, Vendedor × Ano previsto e Vendedor × Mês previsto. Filtre Dimensão e Item."),
         ("Como responder", "Ex.: \"Quantas propostas o André tem em Qualification e quantas indicou na previsão?\" → na aba Funil por vendedor e etapa, linha vendedor contém \"André\" e etapa Qualification: Propostas no funil × Propostas indicadas (e os valores). Diga sempre a data da base."),
+        ("Pergunta sem vendedor", "Se a pergunta não cita o nome de um vendedor (\"o que eu tenho\", \"quanto temos\", \"nosso funil\"), responda o TOTAL GERAL da empresa (todos os vendedores, NB + AFM). Nunca escolha um vendedor por conta própria."),
+        ("Onde procurar primeiro", "Para totais (geral, vendedor, setor, etapa, ano, mês, cliente…) use a aba Resumos: a resposta está pronta numa linha. Só vá à aba Oportunidades quando a pergunta pedir propostas específicas (\"quais são\", \"maiores\", \"liste\")."),
     };
 
     private sealed record LinhaFunil(string Vendedor, string Etapa, int Qtd, double Valor, int QtdInd, double ValorInd)
@@ -376,89 +378,9 @@ public sealed class BaseCopilotService : IDisposable
         return ms.ToArray();
     }
 
-    // ---------------------------------------------------------------- JSON
-    /// <summary>O mesmo relatório em JSON (campos em português, valores numéricos em R$).</summary>
-    public byte[] GerarJson() => GerarJson(Linhas(), DateTime.Now);
-
-    private static object FunilJson(LinhaFunil f) => new
-    {
-        vendedor = f.Vendedor,
-        etapa = f.Etapa,
-        funilCompleto = new { propostas = f.Qtd, valor = f.Valor },
-        funilIndicado = new { propostas = f.QtdInd, valor = f.ValorInd },
-        naoIndicado = new { propostas = f.QtdNao, valor = f.ValorNao },
-        percentualPropostasIndicadas = f.PctQtd,
-        percentualValorIndicado = f.PctValor,
-    };
-
-    private byte[] GerarJson(List<Linha> linhas, DateTime agora)
-    {
-        var doc = new
-        {
-            leiaMe = new
-            {
-                titulo = "Previsão de vendas · Howden South America · funil completo × funil indicado na previsão",
-                geradaEm = agora.ToString("yyyy-MM-ddTHH:mm"),
-                geradaEmTexto = agora.ToString("dd/MM/yyyy HH:mm", Br),
-                moeda = "R$",
-                propostasNoFunil = linhas.Count,
-                propostasIndicadas = linhas.Count(l => l.Indicada),
-                regras = Regras.ToDictionary(x => x.Campo, x => x.Descricao),
-            },
-            funilPorVendedorEEtapa = Funil(linhas, true).Select(FunilJson),
-            funilPorEtapa = Funil(linhas, false).Select(FunilJson),
-            resumos = Resumos(linhas).Select(x => new
-            {
-                dimensao = x.Dimensao, item = x.Item,
-                funilCompleto = new { propostas = x.Qtd, valor = x.Valor },
-                emAberto = new { propostas = x.QtdAberto, valor = x.ValorAberto },
-                indicadas = new { propostas = x.QtdInd, valor = x.ValorInd },
-                valorNaoIndicado = x.ValorNaoInd, percentualValorIndicado = x.PctInd, chanceConversaoEmAberto = x.ChanceAberto,
-            }),
-            funilPorMesDeFechamento = Meses(linhas).Select(m => new
-            {
-                mesPrevisto = m.Mes, anoPrevisto = m.Ano,
-                emAberto = new { propostas = m.Qtd, valor = m.Valor },
-                indicadas = new { propostas = m.QtdInd, valor = m.ValorInd },
-                valorNaoIndicado = Math.Round(m.Valor - m.ValorInd, 2),
-                maiorOportunidade = new { descricao = m.Maior, valor = m.MaiorValor },
-            }),
-            oportunidades = linhas.Select(l => new
-            {
-                vendedor = l.Vendedor,
-                etapa = l.Etapa,
-                indicadaNaPrevisao = l.Indicada,
-                valor = l.Valor,
-                valorIndicado = l.Indicada ? l.Valor : 0d,
-                numeroProposta = l.O.ProposalNumber,
-                oportunidade = l.O.Name,
-                cliente = _cat.CustomerName(l.O.CustomerId),
-                setor = l.Setor,
-                situacao = l.Situacao,
-                categoriaPrevisao = l.Categoria,
-                chanceConversao = l.Chance,
-                dataPrevistaFechamento = l.O.ExpectedDateValue?.ToString("yyyy-MM-dd"),
-                mesPrevisto = l.O.ExpectedDateValue?.ToString("yyyy-MM"),
-                anoPrevisto = l.O.ExpectedDateValue?.Year,
-                percentualGanho = l.O.WinProbabilityValue,
-                percentualSairNoMes = l.O.CloseProbabilityValue,
-                mercado = _cat.MarketName(l.O.MarketId),
-                pais = _cat.CountryName(l.O.CountryId),
-                produto = _cat.ProductName(l.O.ProductId),
-                businessUnit = _cat.BuName(l.O.PvBusinessUnitId),
-                atualizadaEm = l.O.UpdatedAtValue?.ToString("yyyy-MM-ddTHH:mm"),
-            }),
-        };
-        return JsonSerializer.SerializeToUtf8Bytes(doc, new JsonSerializerOptions
-        {
-            WriteIndented = true,
-            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,   // acentos legíveis (não ç)
-        });
-    }
-
     // ---------------------------------------------------------------- gravação
     /// <summary>
-    /// Grava o Excel e o JSON na pasta configurada (sobrescreve). Sem pasta, ou pasta que não existe neste
+    /// Grava o Excel na pasta configurada (sobrescreve). Sem pasta, ou pasta que não existe neste
     /// computador, não faz nada. Nunca lança: o resultado fica em UltimaMensagem.
     /// </summary>
     public bool Gravar()
@@ -472,7 +394,8 @@ public sealed class BaseCopilotService : IDisposable
             {
                 var linhas = Linhas(); var agora = DateTime.Now;
                 Escrever(Path.Combine(pasta, NomeArquivo), GerarExcel(linhas, agora));
-                Escrever(Path.Combine(pasta, NomeJson), GerarJson(linhas, agora));
+                var jsonAntigo = Path.Combine(pasta, NomeJsonAntigo);
+                if (File.Exists(jsonAntigo)) try { File.Delete(jsonAntigo); } catch { }
                 UltimaGravacao = agora;
                 UltimaMensagem = $"Relatório do Copilot atualizado em {pasta} às {agora:HH:mm} ({linhas.Count:N0} oportunidades).";
                 return true;
