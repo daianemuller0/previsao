@@ -223,7 +223,7 @@ _ = Task.Run(() =>
 
         // Base do agente do Copilot (pipeline NB + AFM × indicadas na previsão): grava na pasta configurada.
         var copilot = app.Services.GetRequiredService<BaseCopilotService>();
-        if (copilot.Pasta != "") { Etapa("base do Copilot", () => copilot.Gravar()); Anota($"[subida] {copilot.UltimaMensagem}"); }
+        if (copilot.PastaOk) { Etapa("base do Copilot", () => copilot.Gravar()); Anota($"[subida] {copilot.UltimaMensagem}"); }
     }
     catch { /* pasta indisponível ou lenta: o app segue no ar */ }
 });
