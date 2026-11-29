@@ -140,6 +140,7 @@ public sealed class BaseCopilotService : IDisposable
         ("Chance de conversão (R$)", "Valor × % de ganho × % de sair no mês (o mesmo da Visão Executiva)."),
         ("Abas / blocos", "Funil por vendedor e etapa: para cada vendedor e etapa, propostas e valor do funil completo, propostas e valor indicados, e o que não foi indicado. Funil por etapa: o mesmo somando todos os vendedores. Oportunidades: uma linha por proposta, com a coluna Indicada na previsão (Sim/Não)."),
         ("Datas", "Data prevista de fechamento = Close Date do CRM. Mês previsto (aaaa-mm) e Ano previsto servem para perguntas como \"o que temos para fechar em dezembro de 2026?\" ou \"maiores projetos de 2027\". Para \"fechar\", use só Situação = Em aberto. A aba Funil por mês de fechamento resume, por mês, o que está em aberto e o que foi indicado na previsão."),
+        ("Resumos", "Aba Resumos: totais prontos (funil completo, em aberto, indicado, não indicado, % indicado, chance de conversão em aberto) por Dimensão = Total, Vendedor, Setor, Etapa, Situação, Categoria da previsão, Ano previsto, Mês previsto, Cliente, Mercado, País, Produto, Business Unit, Vendedor × Setor, Vendedor × Ano previsto e Vendedor × Mês previsto. Filtre Dimensão e Item."),
         ("Como responder", "Ex.: \"Quantas propostas o André tem em Qualification e quantas indicou na previsão?\" → na aba Funil por vendedor e etapa, linha vendedor contém \"André\" e etapa Qualification: Propostas no funil × Propostas indicadas (e os valores). Diga sempre a data da base."),
     };
 
@@ -198,6 +199,78 @@ public sealed class BaseCopilotService : IDisposable
         ws.SheetView.FreezeRows(1);
     }
 
+    // ---- Resumos prontos (para o agente acertar mesmo sem fazer contas) ----
+    private sealed record LinhaResumo(string Dimensao, string Item, int Qtd, double Valor, int QtdAberto, double ValorAberto,
+        int QtdInd, double ValorInd, double ChanceAberto)
+    {
+        public double ValorNaoInd => Math.Round(Valor - ValorInd, 2);
+        public double? PctInd => Valor > 0 ? Math.Round(ValorInd / Valor * 100, 1) : null;
+    }
+
+    /// <summary>Totais prontos por dimensão (vendedor, setor, cliente…): funil completo, em aberto e indicado na previsão.</summary>
+    private List<LinhaResumo> Resumos(List<Linha> linhas)
+    {
+        var dims = new (string Nome, Func<Linha, string> Chave)[]
+        {
+            ("Total", _ => "Todos"),
+            ("Vendedor", l => l.Vendedor),
+            ("Setor", l => l.Setor),
+            ("Etapa", l => l.Etapa),
+            ("Situação", l => l.Situacao),
+            ("Categoria da previsão", l => l.Categoria),
+            ("Ano previsto", l => l.O.ExpectedDateValue?.Year.ToString() ?? "(sem data)"),
+            ("Mês previsto", l => l.O.ExpectedDateValue?.ToString("yyyy-MM") ?? "(sem data)"),
+            ("Cliente", l => _cat.CustomerName(l.O.CustomerId) is { Length: > 0 } c ? c : "(sem cliente)"),
+            ("Mercado", l => _cat.MarketName(l.O.MarketId) is { Length: > 0 } m ? m : "(sem mercado)"),
+            ("País", l => _cat.CountryName(l.O.CountryId) is { Length: > 0 } p ? p : "(sem país)"),
+            ("Produto", l => _cat.ProductName(l.O.ProductId) is { Length: > 0 } p ? p : "(sem produto)"),
+            ("Business Unit", l => _cat.BuName(l.O.PvBusinessUnitId) is { Length: > 0 } b ? b : "(sem BU)"),
+            ("Vendedor × Setor", l => $"{l.Vendedor} · {l.Setor}"),
+            ("Vendedor × Ano previsto", l => $"{l.Vendedor} · {l.O.ExpectedDateValue?.Year.ToString() ?? "(sem data)"}"),
+            ("Vendedor × Mês previsto", l => $"{l.Vendedor} · {l.O.ExpectedDateValue?.ToString("yyyy-MM") ?? "(sem data)"}"),
+        };
+        var r = new List<LinhaResumo>();
+        foreach (var (nome, chave) in dims)
+            r.AddRange(linhas.GroupBy(chave).Select(g => new LinhaResumo(nome, g.Key,
+                    g.Count(), Math.Round(g.Sum(x => x.Valor), 2),
+                    g.Count(x => x.Aberta), Math.Round(g.Where(x => x.Aberta).Sum(x => x.Valor), 2),
+                    g.Count(x => x.Indicada), Math.Round(g.Where(x => x.Indicada).Sum(x => x.Valor), 2),
+                    Math.Round(g.Where(x => x.Aberta).Sum(x => x.Chance), 2)))
+                .OrderByDescending(x => nome.Contains("Mês") || nome.Contains("Ano") ? 0 : x.Valor).ThenBy(x => x.Item, StringComparer.CurrentCultureIgnoreCase));
+        return r;
+    }
+
+    private static void AbaResumos(XLWorkbook wb, List<LinhaResumo> res)
+    {
+        var ws = wb.Worksheets.Add("Resumos");
+        var cab = new[]
+        {
+            "Dimensão", "Item", "Propostas no funil", "Valor no funil (R$)", "Propostas em aberto", "Valor em aberto (R$)",
+            "Propostas indicadas na previsão", "Valor indicado (R$)", "Valor não indicado (R$)", "% do valor indicado", "Chance de conversão em aberto (R$)",
+        };
+        for (var c = 0; c < cab.Length; c++) ws.Cell(1, c + 1).SetValue(cab[c]);
+        var r = 2;
+        foreach (var x in res)
+        {
+            ws.Cell(r, 1).SetValue(x.Dimensao); ws.Cell(r, 2).SetValue(x.Item);
+            ws.Cell(r, 3).SetValue(x.Qtd); ws.Cell(r, 4).SetValue(x.Valor);
+            ws.Cell(r, 5).SetValue(x.QtdAberto); ws.Cell(r, 6).SetValue(x.ValorAberto);
+            ws.Cell(r, 7).SetValue(x.QtdInd); ws.Cell(r, 8).SetValue(x.ValorInd);
+            ws.Cell(r, 9).SetValue(x.ValorNaoInd);
+            if (x.PctInd is double p) ws.Cell(r, 10).SetValue(p / 100);
+            ws.Cell(r, 11).SetValue(x.ChanceAberto);
+            r++;
+        }
+        if (r > 2)
+        {
+            ws.Range(1, 1, r - 1, cab.Length).CreateTable("Resumos");
+            foreach (var col in new[] { 4, 6, 8, 9, 11 }) ws.Range(2, col, r - 1, col).Style.NumberFormat.Format = "#,##0.00";
+            ws.Range(2, 10, r - 1, 10).Style.NumberFormat.Format = "0.0%";
+        }
+        ws.Columns().AdjustToContents(1, Math.Min(r, 300), 8, 60);
+        ws.SheetView.FreezeRows(1);
+    }
+
     // ---------------------------------------------------------------- Excel
     /// <summary>O Excel do relatório (Leia-me, Funil por vendedor e etapa, Funil por etapa, Oportunidades).</summary>
     public byte[] Gerar() => GerarExcel(Linhas(), DateTime.Now);
@@ -249,6 +322,7 @@ public sealed class BaseCopilotService : IDisposable
         AbaFunil(wb, "Funil por vendedor e etapa", "FunilVendedorEtapa", Funil(linhas, true));
         AbaFunil(wb, "Funil por etapa", "FunilEtapa", Funil(linhas, false));
         AbaMeses(wb, Meses(linhas));
+        AbaResumos(wb, Resumos(linhas));
 
         var ws = wb.Worksheets.Add("Oportunidades");
         var cab = new[]
@@ -333,6 +407,14 @@ public sealed class BaseCopilotService : IDisposable
             },
             funilPorVendedorEEtapa = Funil(linhas, true).Select(FunilJson),
             funilPorEtapa = Funil(linhas, false).Select(FunilJson),
+            resumos = Resumos(linhas).Select(x => new
+            {
+                dimensao = x.Dimensao, item = x.Item,
+                funilCompleto = new { propostas = x.Qtd, valor = x.Valor },
+                emAberto = new { propostas = x.QtdAberto, valor = x.ValorAberto },
+                indicadas = new { propostas = x.QtdInd, valor = x.ValorInd },
+                valorNaoIndicado = x.ValorNaoInd, percentualValorIndicado = x.PctInd, chanceConversaoEmAberto = x.ChanceAberto,
+            }),
             funilPorMesDeFechamento = Meses(linhas).Select(m => new
             {
                 mesPrevisto = m.Mes, anoPrevisto = m.Ano,
