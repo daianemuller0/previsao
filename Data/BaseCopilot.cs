@@ -139,6 +139,7 @@ public sealed class BaseCopilotService : IDisposable
         ("Número da proposta", "Cada número conta uma vez (o sistema ignora as repetições)."),
         ("Chance de conversão (R$)", "Valor × % de ganho × % de sair no mês (o mesmo da Visão Executiva)."),
         ("Abas / blocos", "Funil por vendedor e etapa: para cada vendedor e etapa, propostas e valor do funil completo, propostas e valor indicados, e o que não foi indicado. Funil por etapa: o mesmo somando todos os vendedores. Oportunidades: uma linha por proposta, com a coluna Indicada na previsão (Sim/Não)."),
+        ("Datas", "Data prevista de fechamento = Close Date do CRM. Mês previsto (aaaa-mm) e Ano previsto servem para perguntas como \"o que temos para fechar em dezembro de 2026?\" ou \"maiores projetos de 2027\". Para \"fechar\", use só Situação = Em aberto. A aba Funil por mês de fechamento resume, por mês, o que está em aberto e o que foi indicado na previsão."),
         ("Como responder", "Ex.: \"Quantas propostas o André tem em Qualification e quantas indicou na previsão?\" → na aba Funil por vendedor e etapa, linha vendedor contém \"André\" e etapa Qualification: Propostas no funil × Propostas indicadas (e os valores). Diga sempre a data da base."),
     };
 
@@ -157,6 +158,45 @@ public sealed class BaseCopilotService : IDisposable
                 g.Count(x => x.Indicada), Math.Round(g.Where(x => x.Indicada).Sum(x => x.Valor), 2)))
             .OrderBy(f => f.Vendedor, StringComparer.CurrentCultureIgnoreCase).ThenBy(f => RankEtapa(f.Etapa)).ThenBy(f => f.Etapa)
             .ToList();
+
+    private sealed record LinhaMes(string Mes, int Ano, int Qtd, double Valor, int QtdInd, double ValorInd, string Maior, double MaiorValor);
+
+    /// <summary>O que está EM ABERTO para fechar em cada mês (data prevista), e quanto disso foi indicado na previsão.</summary>
+    private static List<LinhaMes> Meses(List<Linha> linhas) =>
+        linhas.Where(l => l.Aberta && l.O.ExpectedDateValue is not null)
+            .GroupBy(l => l.O.ExpectedDateValue!.Value.ToString("yyyy-MM"))
+            .OrderBy(g => g.Key)
+            .Select(g =>
+            {
+                var maior = g.OrderByDescending(x => x.Valor).First();
+                return new LinhaMes(g.Key, int.Parse(g.Key[..4]), g.Count(), Math.Round(g.Sum(x => x.Valor), 2),
+                    g.Count(x => x.Indicada), Math.Round(g.Where(x => x.Indicada).Sum(x => x.Valor), 2),
+                    $"{maior.O.ProposalNumber} · {maior.O.Name} · {maior.Vendedor}", maior.Valor);
+            }).ToList();
+
+    private static void AbaMeses(XLWorkbook wb, List<LinhaMes> meses)
+    {
+        var ws = wb.Worksheets.Add("Funil por mês de fechamento");
+        var cab = new[] { "Mês previsto", "Ano previsto", "Propostas em aberto", "Valor em aberto (R$)", "Propostas indicadas na previsão", "Valor indicado (R$)", "Valor não indicado (R$)", "Maior oportunidade do mês", "Valor da maior (R$)" };
+        for (var c = 0; c < cab.Length; c++) ws.Cell(1, c + 1).SetValue(cab[c]);
+        var r = 2;
+        foreach (var m in meses)
+        {
+            ws.Cell(r, 1).SetValue(m.Mes); ws.Cell(r, 2).SetValue(m.Ano);
+            ws.Cell(r, 3).SetValue(m.Qtd); ws.Cell(r, 4).SetValue(m.Valor);
+            ws.Cell(r, 5).SetValue(m.QtdInd); ws.Cell(r, 6).SetValue(m.ValorInd);
+            ws.Cell(r, 7).SetValue(Math.Round(m.Valor - m.ValorInd, 2));
+            ws.Cell(r, 8).SetValue(m.Maior); ws.Cell(r, 9).SetValue(m.MaiorValor);
+            r++;
+        }
+        if (r > 2)
+        {
+            ws.Range(1, 1, r - 1, cab.Length).CreateTable("FunilMes");
+            foreach (var col in new[] { 4, 6, 7, 9 }) ws.Range(2, col, r - 1, col).Style.NumberFormat.Format = "#,##0.00";
+        }
+        ws.Columns().AdjustToContents(1, Math.Min(r, 300), 8, 70);
+        ws.SheetView.FreezeRows(1);
+    }
 
     // ---------------------------------------------------------------- Excel
     /// <summary>O Excel do relatório (Leia-me, Funil por vendedor e etapa, Funil por etapa, Oportunidades).</summary>
@@ -208,13 +248,14 @@ public sealed class BaseCopilotService : IDisposable
 
         AbaFunil(wb, "Funil por vendedor e etapa", "FunilVendedorEtapa", Funil(linhas, true));
         AbaFunil(wb, "Funil por etapa", "FunilEtapa", Funil(linhas, false));
+        AbaMeses(wb, Meses(linhas));
 
         var ws = wb.Worksheets.Add("Oportunidades");
         var cab = new[]
         {
             "Vendedor", "Etapa", "Indicada na previsão", "Valor (R$)", "Valor indicado (R$)", "Número da proposta", "Oportunidade", "Cliente",
             "Setor", "Situação", "Categoria da previsão", "Chance de conversão (R$)",
-            "Data prevista de fechamento", "Mês previsto", "% de ganho", "% de sair no mês", "Mercado", "País", "Produto", "Business Unit", "Atualizada em",
+            "Data prevista de fechamento", "Mês previsto", "Ano previsto", "% de ganho", "% de sair no mês", "Mercado", "País", "Produto", "Business Unit", "Atualizada em",
         };
         for (var c = 0; c < cab.Length; c++) ws.Cell(1, c + 1).SetValue(cab[c]);
         var r = 2;
@@ -234,8 +275,8 @@ public sealed class BaseCopilotService : IDisposable
             ws.Cell(r, k++).SetValue(l.Situacao);
             ws.Cell(r, k++).SetValue(l.Categoria);
             ws.Cell(r, k++).SetValue(l.Chance);
-            if (d is DateTime dd) { ws.Cell(r, k).SetValue(dd); ws.Cell(r, k + 1).SetValue(dd.ToString("yyyy-MM")); }
-            k += 2;
+            if (d is DateTime dd) { ws.Cell(r, k).SetValue(dd); ws.Cell(r, k + 1).SetValue(dd.ToString("yyyy-MM")); ws.Cell(r, k + 2).SetValue(dd.Year); }
+            k += 3;
             ws.Cell(r, k++).SetValue(o.WinProbabilityValue / 100);
             ws.Cell(r, k++).SetValue(o.CloseProbabilityValue / 100);
             ws.Cell(r, k++).SetValue(_cat.MarketName(o.MarketId));
@@ -250,8 +291,8 @@ public sealed class BaseCopilotService : IDisposable
             ws.Range(1, 1, r - 1, cab.Length).CreateTable("Oportunidades");
             foreach (var col in new[] { 4, 5, 12 }) ws.Range(2, col, r - 1, col).Style.NumberFormat.Format = "#,##0.00";
             ws.Range(2, 13, r - 1, 13).Style.NumberFormat.Format = "dd/mm/yyyy";
-            ws.Range(2, 15, r - 1, 16).Style.NumberFormat.Format = "0%";
-            ws.Range(2, 21, r - 1, 21).Style.NumberFormat.Format = "dd/mm/yyyy hh:mm";
+            ws.Range(2, 16, r - 1, 17).Style.NumberFormat.Format = "0%";
+            ws.Range(2, 22, r - 1, 22).Style.NumberFormat.Format = "dd/mm/yyyy hh:mm";
         }
         ws.Columns().AdjustToContents(1, Math.Min(r, 300), 8, 60);
         ws.SheetView.FreezeRows(1);
@@ -292,6 +333,14 @@ public sealed class BaseCopilotService : IDisposable
             },
             funilPorVendedorEEtapa = Funil(linhas, true).Select(FunilJson),
             funilPorEtapa = Funil(linhas, false).Select(FunilJson),
+            funilPorMesDeFechamento = Meses(linhas).Select(m => new
+            {
+                mesPrevisto = m.Mes, anoPrevisto = m.Ano,
+                emAberto = new { propostas = m.Qtd, valor = m.Valor },
+                indicadas = new { propostas = m.QtdInd, valor = m.ValorInd },
+                valorNaoIndicado = Math.Round(m.Valor - m.ValorInd, 2),
+                maiorOportunidade = new { descricao = m.Maior, valor = m.MaiorValor },
+            }),
             oportunidades = linhas.Select(l => new
             {
                 vendedor = l.Vendedor,
@@ -307,6 +356,8 @@ public sealed class BaseCopilotService : IDisposable
                 categoriaPrevisao = l.Categoria,
                 chanceConversao = l.Chance,
                 dataPrevistaFechamento = l.O.ExpectedDateValue?.ToString("yyyy-MM-dd"),
+                mesPrevisto = l.O.ExpectedDateValue?.ToString("yyyy-MM"),
+                anoPrevisto = l.O.ExpectedDateValue?.Year,
                 percentualGanho = l.O.WinProbabilityValue,
                 percentualSairNoMes = l.O.CloseProbabilityValue,
                 mercado = _cat.MarketName(l.O.MarketId),
