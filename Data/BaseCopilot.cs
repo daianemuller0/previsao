@@ -51,8 +51,23 @@ public sealed class BaseCopilotService : IDisposable
 
     /// <summary>A pasta de gravação, com as variáveis do Windows resolvidas (%USERPROFILE%, %OneDrive%…).</summary>
     public string Pasta => Environment.ExpandEnvironmentVariables((_cfg["Copilot:Pasta"] ?? "").Trim());
-    /// <summary>A pasta existe neste computador (só aí se grava).</summary>
-    public bool PastaOk => Pasta != "" && Directory.Exists(Pasta);
+    /// <summary>
+    /// A pasta existe neste computador (só aí se grava). Se só faltar a última subpasta (ex.: "Base Copilot"
+    /// dentro da pasta sincronizada do SharePoint), ela é criada — assim o agente aponta para uma pasta só
+    /// com o relatório, sem as outras planilhas.
+    /// </summary>
+    public bool PastaOk
+    {
+        get
+        {
+            var p = Pasta;
+            if (p == "") return false;
+            if (Directory.Exists(p)) return true;
+            var pai = Path.GetDirectoryName(p.TrimEnd('\\', '/'));
+            if (string.IsNullOrEmpty(pai) || !Directory.Exists(pai)) return false;
+            try { Directory.CreateDirectory(p); return true; } catch { return false; }
+        }
+    }
     public DateTime? UltimaGravacao { get; private set; }
     public string UltimaMensagem { get; private set; } = "";
 
@@ -319,7 +334,7 @@ public sealed class BaseCopilotService : IDisposable
         {
             var pasta = Pasta;
             if (pasta == "") { UltimaMensagem = "Pasta do Copilot não configurada (appsettings: Copilot:Pasta)."; return false; }
-            if (!Directory.Exists(pasta)) { UltimaMensagem = $"A pasta {pasta} não existe neste computador."; return false; }
+            if (!PastaOk) { UltimaMensagem = $"A pasta {pasta} não existe neste computador."; return false; }
             try
             {
                 var linhas = Linhas(); var agora = DateTime.Now;
