@@ -97,7 +97,7 @@
         <MultiFilter Ingles="_en" Label="@T("Setor", "Sector")" AllText="@T("Ambos", "Both")" Options="SetorOptions" Selected="_setores" OnChanged="StateHasChanged" />
     }
     <MultiFilter Ingles="_en" Label="Pipeline" AllText="@T("Todos", "All")" Options="PipelineOptions" Selected="_pipelines" OnChanged="StateHasChanged"
-                 Rotulo='v => v == Opportunity.SemPipeline ? T("(não informado)", "(not informed)") : v' />
+                 Rotulo='v => v == Opportunity.SemPipeline ? T("(não informado)", "(not informed)") : v == "Sim" ? T("Sim", "Yes") : v == "Não" ? T("Não", "No") : v' />
     <label class="flt-toggle @(_onlyIndicated ? "on" : "")" title="@T("Mostrar somente as oportunidades indicadas na previsão", "Show only the opportunities referred to the forecast")"><input type="checkbox" @bind="_onlyIndicated" />@Icons.Svg("flag")<span>@T("Somente indicadas", "Referred only")</span></label>
     <label class="flt-toggle @(_overdue ? "on" : "")" title="@T("Somente as oportunidades com data de fechamento até ontem (já vencidas)", "Only the opportunities with a close date up to yesterday (already overdue)")"><input type="checkbox" @bind="_overdue" />@Icons.Svg("clock")<span>Overdue</span></label>
     <label class="flt-toggle @(_semOtp ? "on" : "")" title="@T("Tirar do recorte as oportunidades já marcadas como OTP", "Remove from the selection the opportunities already marked as OTP")"><input type="checkbox" @bind="_semOtp" />@Icons.Svg("x")<span>@T("Sem OTP", "No OTP")</span></label>
@@ -1434,7 +1434,7 @@
     private IEnumerable<string> CustomerOptions => NameOptions(KeyCustomer);
     private IEnumerable<string> BuIcOptions => NameOptions(o => o.BuOrigem);
     private IEnumerable<string> PipelineOptions => _opps.Select(o => o.PipelineEfetivo).Distinct(StringComparer.OrdinalIgnoreCase)
-        .OrderBy(s => s == Opportunity.SemPipeline).ThenBy(s => s, StringComparer.CurrentCultureIgnoreCase);
+        .OrderBy(Opportunity.OrdemPipeline).ThenBy(s => s, StringComparer.CurrentCultureIgnoreCase);
     private IEnumerable<string> BuOptions => NameOptions(KeyBu);
     private IEnumerable<string> SegmentOptions => NameOptions(KeySegment);
     private IEnumerable<string> SubMarketOptions => NameOptions(KeySubMarket);

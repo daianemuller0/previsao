@@ -445,7 +445,7 @@ public sealed class OpportunityImporter
             Description = get(new[] { "Description" }),
             StatusDescription = get(new[] { "Status Description" }),
             AmountRaw = get(new[] { "Amount" }),
-            Pipeline = get(new[] { "@W" }),   // Pipeline: coluna W da planilha de New Business
+            Pipeline = SimNao(get(new[] { "Include in Pipeline", "@W" })),   // "Include in Pipeline" (coluna W) → Sim/Não
             Setor = "NB",                 // origem: planilha de New Business
         };
 
@@ -728,6 +728,16 @@ public sealed class OpportunityImporter
     private static string Show(string s) => string.IsNullOrWhiteSpace(s) ? "(sem número)" : s;
 
     /// <summary>Letra de coluna do Excel → índice (A=0 … Z=25, AA=26); -1 se inválida.</summary>
+    /// <summary>Caixa de seleção do CRM (true/false, 1/0, yes/no, x) → "Sim"/"Não"; vazio fica vazio.</summary>
+    public static string SimNao(string v)
+    {
+        var t = Norm(v);
+        if (t == "") return "";
+        if (t is "true" or "1" or "yes" or "y" or "sim" or "s" or "x" or "verdadeiro" or "checked") return "Sim";
+        if (t is "false" or "0" or "no" or "n" or "nao" or "falso" or "unchecked") return "Não";
+        return v.Trim();
+    }
+
     public static int ColIdx(string letra)
     {
         var n = 0;

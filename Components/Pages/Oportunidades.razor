@@ -362,7 +362,7 @@
     /// <summary>Valores de Pipeline presentes nos dados, com "(não informado)" por último.</summary>
     internal static IEnumerable<string> PipelineOpcoes(IEnumerable<Opportunity> opps) =>
         opps.Select(o => o.PipelineEfetivo).Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(s => s == Opportunity.SemPipeline).ThenBy(s => s, StringComparer.CurrentCultureIgnoreCase);
+            .OrderBy(Opportunity.OrdemPipeline).ThenBy(s => s, StringComparer.CurrentCultureIgnoreCase);
     private static IEnumerable<string> RiscoOptions => Enum.GetValues<RiskLevel>().Select(RiskLevels.Label);
     private string KamName(Opportunity o) => OpportunityImporter.CanonicalVendedor(Cat.KamName(o.KamId));
 
