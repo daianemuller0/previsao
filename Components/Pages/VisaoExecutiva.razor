@@ -1319,9 +1319,12 @@
     }
 
     // Oportunidades recortadas pela carteira permitida do login (controle de acesso).
-    // Exclui as que viraram "venda indicada" (movidas para o Controle).
+    // Exclui as que viraram "venda indicada" (movidas para o Controle) e as que estão numa
+    // etapa FECHADA (Closed Won, E1 Order Entry, Closed Lost, Closed Abandoned…): já
+    // chegou o pedido ou já foram perdidas — não são funil.
     private List<Opportunity> LoadScoped() =>
-        Repo.Unicas().Where(o => !o.MovidaControleValue).Where(o => _scope.CanSee(o, KeyKam(o))).ToList();   // número repetido conta uma vez
+        Repo.Unicas().Where(o => !o.MovidaControleValue && !EtapasFechadas.Fechada(o))
+            .Where(o => _scope.CanSee(o, KeyKam(o))).ToList();   // número repetido conta uma vez
 
     // Inicializa (idempotente) o mapa interativo depois de renderizar. Passa a
     // referência do componente para o mapa poder disparar o cross-filter ao clicar.

@@ -93,7 +93,7 @@ public sealed class BaseCopilotService : IDisposable
             .Select(o =>
             {
                 var etapa = EtapaFunil(o);
-                var situacao = SituacaoDaEtapa(etapa)
+                var situacao = EtapasFechadas.Situacao(etapa)
                     ?? (o.Category == ForecastCategory.ClosedWon ? "Ganha"
                     : o.Category == ForecastCategory.ClosedLost ? "Perdida"
                     : o.PerdidaValue ? "Marcada como perdida pelo vendedor" : EmAberto);
@@ -110,19 +110,6 @@ public sealed class BaseCopilotService : IDisposable
 
     private const string EmAberto = "Em aberto";
 
-    /// <summary>
-    /// Etapas que já fecharam a proposta (não são funil): Closed Won e E1 Order Entry/OTP = o pedido chegou;
-    /// Closed Lost, Closed Abandoned e afins = perdida/abandonada. Null = etapa de funil.
-    /// </summary>
-    private static string? SituacaoDaEtapa(string etapa)
-    {
-        var n = new string(etapa.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
-        if (n is "closedwon" or "e1orderentry" or "otp") return "Ganha (pedido recebido)";
-        if (n.StartsWith("closedabandon")) return "Abandonada";
-        if (n.StartsWith("closed") || n.StartsWith("cancel") || n.StartsWith("projectcancel")) return "Perdida";
-        return null;
-    }
-
     /// <summary>A ordem das etapas do funil (a mesma da Visão Executiva); as outras vêm depois, em ordem alfabética.</summary>
     private static readonly string[] OrdemEtapas =
     {
@@ -137,12 +124,7 @@ public sealed class BaseCopilotService : IDisposable
     }
 
     /// <summary>A etapa como no funil da Visão Executiva (AFM convertido para a etapa equivalente do NB).</summary>
-    private static string EtapaFunil(Opportunity o)
-    {
-        var afm = string.Equals(o.Setor, "AFM", StringComparison.OrdinalIgnoreCase) || o.Id.StartsWith("afm-", StringComparison.OrdinalIgnoreCase);
-        var e = afm ? OpportunityImporter.MapAfmStage(o.Stage, o.StatusDescription) : o.Stage;
-        return string.IsNullOrWhiteSpace(e) ? "(sem etapa)" : e.Trim();
-    }
+    private static string EtapaFunil(Opportunity o) => EtapasFechadas.EtapaDoFunil(o) is { Length: > 0 } e ? e : "(sem etapa)";
 
     private static readonly (string Campo, string Descricao)[] Regras =
     {
