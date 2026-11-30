@@ -94,8 +94,11 @@ public sealed class BaseCopilotService : IDisposable
             .Select(o =>
             {
                 var etapa = EtapaFunil(o);
+                // OTP (pedido já tirado): fora do funil e da previsão indicada, como as fechadas.
+                var otp = string.Equals((o.Otp ?? "").Trim(), "Sim", StringComparison.OrdinalIgnoreCase);
                 var situacao = EtapasFechadas.Situacao(etapa)
-                    ?? (o.Category == ForecastCategory.ClosedWon ? "Ganha"
+                    ?? (otp ? "OTP (pedido)"
+                    : o.Category == ForecastCategory.ClosedWon ? "Ganha"
                     : o.Category == ForecastCategory.ClosedLost ? "Perdida"
                     : o.PerdidaValue ? "Marcada como perdida pelo vendedor" : EmAberto);
                 var aberta = situacao == EmAberto && ForecastCategories.IsOpen(o.Category);
@@ -130,11 +133,11 @@ public sealed class BaseCopilotService : IDisposable
     private static readonly (string Campo, string Descricao)[] Regras =
     {
         ("Base", "Previsão de vendas da Howden South America (Visão Executiva do sistema Howden Sales Forecast): o FUNIL (as oportunidades EM ABERTO do CRM, planilhas New Business e Aftermarket) e o FUNIL INDICADO (só as que o vendedor indicou na previsão)."),
-        ("O que é funil", "Funil = só propostas EM ABERTO. Ficam FORA do funil as já fechadas: Closed Lost e Closed Abandoned (perdidas/abandonadas) e Closed Won e E1 Order Entry (o pedido já chegou). Elas estão só na aba \"Fechadas (fora do funil)\" e nunca entram em funil, previsão, \"em aberto\", \"para fechar\" ou \"maiores projetos\". Use essa aba apenas se a pergunta for sobre o que já foi ganho, perdido ou abandonado."),
+        ("O que é funil", "Funil = só propostas EM ABERTO. Ficam FORA do funil as já fechadas: Closed Lost e Closed Abandoned (perdidas/abandonadas) e Closed Won e E1 Order Entry (o pedido já chegou). As marcadas como OTP também ficam FORA: não contam no funil nem nos indicados da previsão. Elas estão só na aba \"Fechadas (fora do funil)\" e nunca entram em funil, previsão, \"em aberto\", \"para fechar\" ou \"maiores projetos\". Use essa aba apenas se a pergunta for sobre o que já foi ganho, perdido ou abandonado."),
         ("Duas análises", "1) Funil completo: todas as oportunidades em aberto de cada vendedor em cada etapa. 2) Funil indicado: dessas, as que o vendedor indicou na previsão. Compare os dois: quanto do funil de cada etapa o vendedor colocou na previsão."),
-        ("Indicada na previsão", "Sim = o vendedor indicou a oportunidade na previsão de vendas do sistema (botão \"Indicar na Previsão\"); Não = está no funil mas não foi indicada."),
+        ("Indicada na previsão", "Sim = o vendedor indicou a oportunidade na previsão de vendas do sistema (botão \"Indicar na Previsão\"); Não = está no funil mas não foi indicada. Os indicados da previsão NUNCA incluem OTP (as OTP já estão fora destas abas)."),
         ("Valor (R$)", "Amount convertido do CRM, em reais."),
-        ("Situação", "Aba Fechadas: Ganha (pedido recebido: Closed Won / E1 Order Entry) · Perdida (Closed Lost) · Abandonada (Closed Abandoned) · Marcada como perdida pelo vendedor. As que viraram venda indicada (Controle) não entram, como na Visão Executiva."),
+        ("Situação", "Aba Fechadas: Ganha (pedido recebido: Closed Won / E1 Order Entry) · Perdida (Closed Lost) · Abandonada (Closed Abandoned) · OTP (pedido) · Marcada como perdida pelo vendedor. As que viraram venda indicada (Controle) não entram, como na Visão Executiva."),
         ("Etapa", "Etapa do funil (Stage), a mesma da Visão Executiva. No Aftermarket, a etapa do CRM é convertida para a etapa equivalente do funil do New Business."),
         ("Vendedor", "Nome unificado (o mesmo vendedor escrito de formas diferentes nas planilhas aparece com um nome só)."),
         ("Número da proposta", "Cada número conta uma vez (o sistema ignora as repetições)."),
