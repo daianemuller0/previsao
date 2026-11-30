@@ -24,10 +24,11 @@ namespace HowdenSalesForecast.Data;
 //
 // Quando grava (na pasta Copilot:Pasta — aceita %USERPROFILE% etc. —, se ela existir
 // neste computador; nomes fixos, sobrescritos: o SharePoint guarda as versões):
-//   · ao abrir o programa e pelos botões (Visão Executiva e Configurações);
-//   · 30 s depois de qualquer alteração nas oportunidades (indicação, edição,
-//     importação das planilhas) — várias alterações seguidas viram uma gravação só;
-//   · pela tarefa agendada do Windows (base-copilot.cmd), com o programa fechado.
+//   · SÓ pelos botões ("Atualizar Copilot" na Visão Executiva e "Gravar agora na
+//     pasta" em Configurações). A pasta do OneDrive é de uma pessoa só: gravar
+//     sozinho (ao abrir, a cada alteração, 08:00/13:00) não faz sentido nos
+//     computadores dos outros. Sem a pasta, o botão baixa o Excel.
+//   · pela tarefa agendada do Windows (base-copilot.cmd), só se for instalada.
 // ---------------------------------------------------------------------------
 public sealed class BaseCopilotService : IDisposable
 {
@@ -46,7 +47,7 @@ public sealed class BaseCopilotService : IDisposable
     {
         _cfg = cfg; _repo = repo; _cat = cat;
         _timer = new Timer(_ => { try { Gravar(); } catch { } }, null, Timeout.Infinite, Timeout.Infinite);
-        _repo.Mudou += AgendarGravacao;
+        // sem gravação automática a cada alteração: o relatório só é gravado pelo botão
     }
 
     /// <summary>A pasta de gravação, com as variáveis do Windows resolvidas (%USERPROFILE%, %OneDrive%…).</summary>

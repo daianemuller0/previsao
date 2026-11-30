@@ -67,7 +67,7 @@
         {
             @* admin: atualiza na hora o relatório da previsão que o agente do Copilot lê (Excel na pasta do SharePoint) *@
             <button class="btn-ghost" disabled="@_gravandoCopilot"
-                    title="@(Copilot.PastaOk ? T($"Atualizar agora o relatório da previsão do Copilot ({Copilot.Pasta}). Ele também se atualiza sozinho 30 s depois de cada alteração.", $"Update the Copilot forecast report now ({Copilot.Pasta}). It also updates by itself 30 s after each change.") : T("Pasta do Copilot não configurada neste computador (appsettings: Copilot:Pasta).", "Copilot folder not set on this computer (appsettings: Copilot:Pasta)."))"
+                    title="@(Copilot.PastaOk ? T($"Gravar o relatório da previsão do Copilot na pasta ({Copilot.Pasta}). Ele só é atualizado por este botão.", $"Save the Copilot forecast report to the folder ({Copilot.Pasta}). It is only updated by this button.") : T("Pasta do Copilot não configurada neste computador (appsettings: Copilot:Pasta).", "Copilot folder not set on this computer (appsettings: Copilot:Pasta)."))"
                     @onclick="AtualizarCopilot">@Icons.Svg("import")@(_gravandoCopilot ? T("Atualizando…", "Updating…") : T("Atualizar Copilot", "Update Copilot"))</button>
         }
         @* Montar a página: arrastar os painéis e escolher a largura de cada um. *@
