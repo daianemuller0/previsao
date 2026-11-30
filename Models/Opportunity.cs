@@ -70,6 +70,13 @@ public class Opportunity
     public string Applicationtype { get; set; } = "";           // Applicationtype (AQ)
     public string Designation { get; set; } = "";               // Designation (AR)
     public string Clientrefno { get; set; } = "";               // Clientrefno (AS)
+    // Include in Pipeline (Sim/Não): planilha do New Business, coluna W. Aftermarket não usa (fica vazio).
+    public string Pipeline { get; set; } = "";
+    /// <summary>Rótulo do filtro para quem não tem Pipeline (o AFM, por enquanto).</summary>
+    public const string SemPipeline = "(não informado)";
+    /// <summary>Ordem do filtro: Sim, Não, outros valores, "(não informado)".</summary>
+    public static int OrdemPipeline(string v) => v == "Sim" ? 0 : v == "Não" ? 1 : v == SemPipeline ? 3 : 2;
+    public string PipelineEfetivo => string.IsNullOrWhiteSpace(Pipeline) ? SemPipeline : Pipeline.Trim();
 
     // Valores financeiros
     public string CurrencyCode { get; set; } = "BRL";

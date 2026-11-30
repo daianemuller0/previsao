@@ -64,7 +64,7 @@ public sealed class DataSyncService
     // v8: carteira do Elmer repartida por market (Oil → Bruno). Subir a versão
     // força a reimportação na próxima abertura, para a regra pegar o que já
     // está na base sem esperar planilha nova.
-    private const string ImportVersion = "v11";  // v11: Edson Geraldini → Edson Luis Geraldini
+    private const string ImportVersion = "v12";  // v12: NB passa a ler "Include in Pipeline" (coluna W)
 
     private string? MarcaGravada(string prefix)
     {

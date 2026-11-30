@@ -24,6 +24,9 @@ public static class OpportunityExcel
         {
             // ---- as colunas da tabela, na ordem padrão da tela ----
             ("Setor",                 o => o.SetorEfetivo),
+            ("Status",                o => EtapasFechadas.Status(o)),
+            ("Etapa (Stage)",         o => EtapasFechadas.EtapaDoFunil(o)),
+            ("Pipeline",              o => o.Pipeline),
             ("Quarter",               o => o.ExpectedDateValue is { } d ? $"Q{Fmt.QuarterOf(d.Month)} {d.Year}" : ""),
             ("Date",                  o => o.ExpectedDateValue is { } d ? d.ToString("dd/MM/yyyy") : ""),
             ("País",                  o => cat.CountryName(o.CountryId)),
