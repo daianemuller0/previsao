@@ -278,8 +278,11 @@ public sealed class OpportunityImporter
             string Get(params string[] names)
             {
                 foreach (var n in names)
-                    if (map.TryGetValue(Norm(n), out var i) && i < cells.Count)
-                        return cells[i].Trim();
+                {
+                    // "@W" = pela LETRA da coluna, como na leitura do Excel
+                    var i = n.StartsWith('@') ? ColIdx(n[1..]) : (map.TryGetValue(Norm(n), out var j) ? j : -1);
+                    if (i >= 0 && i < cells.Count) return cells[i].Trim();
+                }
                 return "";
             }
             if (IsStopRow(cells, Get)) break;
@@ -442,6 +445,7 @@ public sealed class OpportunityImporter
             Description = get(new[] { "Description" }),
             StatusDescription = get(new[] { "Status Description" }),
             AmountRaw = get(new[] { "Amount" }),
+            Pipeline = get(new[] { "@W" }),   // Pipeline: coluna W da planilha de New Business
             Setor = "NB",                 // origem: planilha de New Business
         };
 

@@ -17,6 +17,7 @@ public static class OpportunityColumns
         new TableColumns.ColDef("setor",       "Setor",              "center"),
         new TableColumns.ColDef("status",      "Status",             "nowrap"),
         new TableColumns.ColDef("etapa",       "Etapa (Stage)",      "nowrap"),
+        new TableColumns.ColDef("pipeline",    "Pipeline",           "nowrap"),
         new TableColumns.ColDef("quarter",     "Quarter",            "nowrap"),
         new TableColumns.ColDef("date",        "Date",               "nowrap"),
         new TableColumns.ColDef("pais",        "País"),

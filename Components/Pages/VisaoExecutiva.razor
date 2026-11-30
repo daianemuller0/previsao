@@ -96,6 +96,8 @@
     {
         <MultiFilter Ingles="_en" Label="@T("Setor", "Sector")" AllText="@T("Ambos", "Both")" Options="SetorOptions" Selected="_setores" OnChanged="StateHasChanged" />
     }
+    <MultiFilter Ingles="_en" Label="Pipeline" AllText="@T("Todos", "All")" Options="PipelineOptions" Selected="_pipelines" OnChanged="StateHasChanged"
+                 Rotulo='v => v == Opportunity.SemPipeline ? T("(não informado)", "(not informed)") : v' />
     <label class="flt-toggle @(_onlyIndicated ? "on" : "")" title="@T("Mostrar somente as oportunidades indicadas na previsão", "Show only the opportunities referred to the forecast")"><input type="checkbox" @bind="_onlyIndicated" />@Icons.Svg("flag")<span>@T("Somente indicadas", "Referred only")</span></label>
     <label class="flt-toggle @(_overdue ? "on" : "")" title="@T("Somente as oportunidades com data de fechamento até ontem (já vencidas)", "Only the opportunities with a close date up to yesterday (already overdue)")"><input type="checkbox" @bind="_overdue" />@Icons.Svg("clock")<span>Overdue</span></label>
     <label class="flt-toggle @(_semOtp ? "on" : "")" title="@T("Tirar do recorte as oportunidades já marcadas como OTP", "Remove from the selection the opportunities already marked as OTP")"><input type="checkbox" @bind="_semOtp" />@Icons.Svg("x")<span>@T("Sem OTP", "No OTP")</span></label>
@@ -799,10 +801,11 @@
     private HashSet<string> _customers = NewSet();
     private HashSet<string> _bus = NewSet();
     private HashSet<string> _buIcs = NewSet();       // BU IC de origem (BU de origem da planilha do AFM)
+    private HashSet<string> _pipelines = NewSet();   // Pipeline (NB: coluna W; AFM ainda sem coluna → "(não informado)")
     private HashSet<string> _years = NewSet();       // anos como texto ("2026")
     private HashSet<string> _months = NewSet();      // meses por nome ("Janeiro")
     private IEnumerable<HashSet<string>> AllSets =>
-        new[] { _kams, _markets, _setores, _countries, _products, _customers, _bus, _years, _months, _buIcs };
+        new[] { _kams, _markets, _setores, _countries, _products, _customers, _bus, _years, _months, _buIcs, _pipelines };
 
     // ---- recorte guardado durante a sessão ---------------------------------
     // Abrir uma proposta recria esta tela do zero na volta. Sem guardar, o recorte
@@ -815,12 +818,12 @@
         HashSet<string> Years, HashSet<string> Months,
         string Search, bool OnlyIndicated, bool SemOtp, bool ShowMore,
         string Currency, string ValMetric, double? ValMin, double? ValMax, bool OnlyLost, bool OnlyAltered,
-        HashSet<string>? BuIcs = null, bool Overdue = false);
+        HashSet<string>? BuIcs = null, bool Overdue = false, HashSet<string>? Pipelines = null);
 
     private void GuardarFiltros() => Filtros.Guardar(Tela,
         new Recorte(_commercial, _stage, _segment, _submarket,
             _kams, _markets, _setores, _countries, _products, _customers, _bus, _years, _months,
-            _search, _onlyIndicated, _semOtp, _showMore, _currency, _valMetric, _valMin, _valMax, _onlyLost, _onlyAltered, _buIcs, _overdue));
+            _search, _onlyIndicated, _semOtp, _showMore, _currency, _valMetric, _valMin, _valMax, _onlyLost, _onlyAltered, _buIcs, _overdue, _pipelines));
 
     private void RestaurarFiltros()
     {
@@ -829,6 +832,7 @@
         _kams = r.Kams; _markets = r.Markets; _setores = r.Setores; _countries = r.Countries;
         _products = r.Products; _customers = r.Customers; _bus = r.Bus;
         _buIcs = r.BuIcs ?? NewSet();
+        _pipelines = r.Pipelines ?? NewSet();
         _years = r.Years; _months = r.Months;
         _search = r.Search; _onlyIndicated = r.OnlyIndicated; _semOtp = r.SemOtp; _showMore = r.ShowMore;
         _onlyLost = r.OnlyLost; _onlyAltered = r.OnlyAltered; _overdue = r.Overdue;
@@ -1429,6 +1433,8 @@
     private IEnumerable<string> ProductOptions => NameOptions(KeyProduct);
     private IEnumerable<string> CustomerOptions => NameOptions(KeyCustomer);
     private IEnumerable<string> BuIcOptions => NameOptions(o => o.BuOrigem);
+    private IEnumerable<string> PipelineOptions => _opps.Select(o => o.PipelineEfetivo).Distinct(StringComparer.OrdinalIgnoreCase)
+        .OrderBy(s => s == Opportunity.SemPipeline).ThenBy(s => s, StringComparer.CurrentCultureIgnoreCase);
     private IEnumerable<string> BuOptions => NameOptions(KeyBu);
     private IEnumerable<string> SegmentOptions => NameOptions(KeySegment);
     private IEnumerable<string> SubMarketOptions => NameOptions(KeySubMarket);
@@ -1448,6 +1454,7 @@
         if (_products.Count > 0) q = q.Where(o => _products.Contains(KeyProduct(o)));
         if (_customers.Count > 0) q = q.Where(o => _customers.Contains(KeyCustomer(o)));
         if (_buIcs.Count > 0) q = q.Where(o => _buIcs.Contains(o.BuOrigem));
+        if (_pipelines.Count > 0) q = q.Where(o => _pipelines.Contains(o.PipelineEfetivo));
         if (_bus.Count > 0) q = q.Where(o => _bus.Contains(KeyBu(o)));
         if (_commercial != "") q = q.Where(o => Eq(KeyCommercial(o), _commercial));
         if (_stage != "") q = q.Where(o => Eq(KeyStage(o), _stage));

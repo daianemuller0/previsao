@@ -68,6 +68,7 @@
                             // campo gravado e as criadas a mao, que escolhem o setor.
                             case "setor":     <td class="center">@if (o.SetorEfetivo != "") { <span class="setor-tag setor-@o.SetorEfetivo.ToLower()">@o.SetorEfetivo</span> }</td> break;
                             case "status":    <td class="nowrap"><span class="st-tag st-@StatusCss(o)" title="@EtapasFechadas.EtapaDoFunil(o)">@StatusTxt(o)</span></td> break;
+                            case "pipeline":  <td class="nowrap">@Dash(o.Pipeline)</td> break;
                             case "etapa":     <td class="nowrap">@Dash(EtapasFechadas.EtapaDoFunil(o))</td> break;
                             case "quarter":   <td class="nowrap">@q</td> break;
                             case "date":      <td class="nowrap @Alt(o, nameof(Opportunity.ExpectedDate))" title="@AltTip(o, nameof(Opportunity.ExpectedDate))">@MonthLabel(o)</td> break;

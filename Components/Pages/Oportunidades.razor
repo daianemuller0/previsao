@@ -103,6 +103,7 @@
     <MultiFilter Label="Categoria" AllText="Todas" Options="CategoriaOptions" Selected="_cats" OnChanged="StateHasChanged" />
     <MultiFilter Label="BU IC" AllText="Todas" EmptyText="Nenhuma oferta com BU de origem na carteira." Options="BuIcOptions" Selected="_buIcs" OnChanged="StateHasChanged" />
     <MultiFilter Label="Risco" AllText="Todos" Options="RiscoOptions" Selected="_risks" OnChanged="StateHasChanged" />
+    <MultiFilter Label="Pipeline" AllText="Todos" Options="PipelineOptions" Selected="_pipelines" OnChanged="StateHasChanged" />
     <MultiFilter Label="Status" AllText="Todos" Options="EtapasFechadas.Todos" Selected="_status" OnChanged="StateHasChanged" />
     <label class="flt-toggle @(_onlyIndicated ? "on" : "")" title="Mostrar somente as oportunidades indicadas na previsão"><input type="checkbox" @bind="_onlyIndicated" />@Icons.Svg("flag")<span>Somente indicadas</span></label>
     <label class="flt-toggle @(_onlyLost ? "on" : "")" title="Mostrar somente as oportunidades indicadas como perdidas"><input type="checkbox" @bind="_onlyLost" />@Icons.Svg("x")<span>Perdidas</span></label>
@@ -326,7 +327,8 @@
                             _risks = NewSet(), _years = NewSet(), _months = NewSet(),
                             _setores = NewSet(),   // "NB" · "AFM" (coluna Setor)
                             _buIcs = NewSet(),     // BU IC de origem (BU de origem da planilha do AFM)
-                            _status = NewSet();    // Em aberto · Ganha (pedido recebido) · Perdida · Abandonada (pela etapa)
+                            _status = NewSet(),
+                            _pipelines = NewSet(); // Pipeline (NB: coluna W; AFM ainda sem coluna → "(não informado)")    // Em aberto · Ganha (pedido recebido) · Perdida · Abandonada (pela etapa)
     private bool _onlyIndicated;
     private bool _onlyLost;                // só as indicadas como perdidas
     private bool _onlyAltered;             // só as com valor alterado no sistema (≠ CRM)
@@ -356,10 +358,15 @@
     private static readonly string[] SetorOptions = Opportunity.SetoresManuais;   // NB · AFM
     private IEnumerable<string> BuIcOptions => _all.Select(o => o.BuOrigem)
         .Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s, StringComparer.CurrentCultureIgnoreCase);
+    private IEnumerable<string> PipelineOptions => PipelineOpcoes(_all);
+    /// <summary>Valores de Pipeline presentes nos dados, com "(não informado)" por último.</summary>
+    internal static IEnumerable<string> PipelineOpcoes(IEnumerable<Opportunity> opps) =>
+        opps.Select(o => o.PipelineEfetivo).Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(s => s == Opportunity.SemPipeline).ThenBy(s => s, StringComparer.CurrentCultureIgnoreCase);
     private static IEnumerable<string> RiscoOptions => Enum.GetValues<RiskLevel>().Select(RiskLevels.Label);
     private string KamName(Opportunity o) => OpportunityImporter.CanonicalVendedor(Cat.KamName(o.KamId));
 
-    private IEnumerable<HashSet<string>> AllSets => new[] { _cats, _kams, _markets, _risks, _years, _months, _setores, _buIcs, _status };
+    private IEnumerable<HashSet<string>> AllSets => new[] { _cats, _kams, _markets, _risks, _years, _months, _setores, _buIcs, _status, _pipelines };
     private int _activeFilters => (_search != "" ? 1 : 0)
         + AllSets.Count(s => s.Count > 0)
         + (_dateFrom is not null ? 1 : 0) + (_dateTo is not null ? 1 : 0)
@@ -376,10 +383,10 @@
     private sealed record Recorte(string Search, HashSet<string> Cats, HashSet<string> Kams,
         HashSet<string> Markets, HashSet<string> Risks, HashSet<string> Years, HashSet<string> Months,
         bool OnlyIndicated, DateTime? De, DateTime? Ate, bool OnlyLost, bool OnlyAltered, HashSet<string>? Setores = null, bool OnlyIc = false,
-        HashSet<string>? BuIcs = null, HashSet<string>? Status = null);
+        HashSet<string>? BuIcs = null, HashSet<string>? Status = null, HashSet<string>? Pipelines = null);
 
     private void GuardarFiltros() => Filtros.Guardar(Tela,
-        new Recorte(_search, _cats, _kams, _markets, _risks, _years, _months, _onlyIndicated, _dateFrom, _dateTo, _onlyLost, _onlyAltered, _setores, _onlyIc, _buIcs, _status));
+        new Recorte(_search, _cats, _kams, _markets, _risks, _years, _months, _onlyIndicated, _dateFrom, _dateTo, _onlyLost, _onlyAltered, _setores, _onlyIc, _buIcs, _status, _pipelines));
 
     private void RestaurarFiltros()
     {
@@ -390,6 +397,7 @@
         _setores = r.Setores ?? NewSet();
         _buIcs = r.BuIcs ?? NewSet();
         _status = r.Status ?? NewSet();
+        _pipelines = r.Pipelines ?? NewSet();
         _onlyIndicated = r.OnlyIndicated;
         _onlyLost = r.OnlyLost;
         _onlyAltered = r.OnlyAltered;
@@ -748,6 +756,7 @@
             if (_cats.Count > 0) q = q.Where(o => _cats.Contains(ForecastCategories.Label(o.Category)));
             if (_setores.Count > 0) q = q.Where(o => _setores.Contains(o.SetorEfetivo));
             if (_buIcs.Count > 0) q = q.Where(o => _buIcs.Contains(o.BuOrigem));
+            if (_pipelines.Count > 0) q = q.Where(o => _pipelines.Contains(o.PipelineEfetivo));
             if (_status.Count > 0) q = q.Where(o => _status.Contains(EtapasFechadas.Status(o)));
             if (_kams.Count > 0) q = q.Where(o => _kams.Contains(KamName(o)));
             if (_markets.Count > 0) q = q.Where(o => _markets.Contains(Cat.MarketName(o.MarketId)));

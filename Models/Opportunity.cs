@@ -70,6 +70,11 @@ public class Opportunity
     public string Applicationtype { get; set; } = "";           // Applicationtype (AQ)
     public string Designation { get; set; } = "";               // Designation (AR)
     public string Clientrefno { get; set; } = "";               // Clientrefno (AS)
+    // Pipeline: planilha do New Business, coluna W. Aftermarket: ainda sem coluna definida (fica vazio).
+    public string Pipeline { get; set; } = "";
+    /// <summary>Rótulo do filtro para quem não tem Pipeline (o AFM, por enquanto).</summary>
+    public const string SemPipeline = "(não informado)";
+    public string PipelineEfetivo => string.IsNullOrWhiteSpace(Pipeline) ? SemPipeline : Pipeline.Trim();
 
     // Valores financeiros
     public string CurrencyCode { get; set; } = "BRL";
