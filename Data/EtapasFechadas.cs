@@ -33,6 +33,13 @@ public static class EtapasFechadas
         return null;
     }
 
+    public const string EmAberto = "Em aberto";
+    /// <summary>Os status, na ordem do filtro.</summary>
+    public static readonly string[] Todos = { EmAberto, Ganha, Perdida, Abandonada };
+
+    /// <summary>Status da oportunidade pela etapa: Em aberto (funil) · Ganha (pedido recebido) · Perdida · Abandonada.</summary>
+    public static string Status(Opportunity o) => Situacao(EtapaDoFunil(o)) ?? EmAberto;
+
     /// <summary>A oportunidade está numa etapa fechada (fora do funil).</summary>
     public static bool Fechada(Opportunity o) => Situacao(EtapaDoFunil(o)) is not null;
 }

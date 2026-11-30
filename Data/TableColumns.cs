@@ -24,7 +24,7 @@ public static class TableColumns
     }
 
     /// <summary>Lê a preferência gravada; entradas desconhecidas somem e colunas
-    /// novas entram no fim, preservando o que o usuário já ajustou.</summary>
+    /// novas entram ao lado da vizinha da ordem padrão, preservando o que o usuário já ajustou.</summary>
     public static List<ColState> Parse(string? pref, IReadOnlyList<ColDef> todas, HashSet<string>? ocultas = null)
     {
         ocultas ??= Nenhuma;
@@ -42,9 +42,19 @@ public static class TableColumns
             result.Add(new ColState(def, !oculta));
         }
 
+        // Coluna nova: entra logo depois da coluna que a antecede na ordem padrão
+        // (ex.: Status ao lado de Setor), e não lá no fim, onde ninguém a acharia.
+        string? anterior = null;
         foreach (var d in todas)
+        {
             if (!vistos.Contains(d.Key))
-                result.Add(new ColState(d, !ocultas.Contains(d.Key)));
+            {
+                var pos = anterior is null ? 0 : result.FindIndex(c => string.Equals(c.Def.Key, anterior, StringComparison.OrdinalIgnoreCase)) + 1;
+                result.Insert(pos, new ColState(d, !ocultas.Contains(d.Key)));
+                vistos.Add(d.Key);
+            }
+            anterior = d.Key;
+        }
 
         return result;
     }

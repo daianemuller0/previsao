@@ -67,6 +67,8 @@
                             // SetorEfetivo, e nao o campo cru: cobre as linhas antigas sem o
                             // campo gravado e as criadas a mao, que escolhem o setor.
                             case "setor":     <td class="center">@if (o.SetorEfetivo != "") { <span class="setor-tag setor-@o.SetorEfetivo.ToLower()">@o.SetorEfetivo</span> }</td> break;
+                            case "status":    <td class="nowrap"><span class="st-tag st-@StatusCss(o)" title="@EtapasFechadas.EtapaDoFunil(o)">@StatusTxt(o)</span></td> break;
+                            case "etapa":     <td class="nowrap">@Dash(EtapasFechadas.EtapaDoFunil(o))</td> break;
                             case "quarter":   <td class="nowrap">@q</td> break;
                             case "date":      <td class="nowrap @Alt(o, nameof(Opportunity.ExpectedDate))" title="@AltTip(o, nameof(Opportunity.ExpectedDate))">@MonthLabel(o)</td> break;
                             case "pais":      <td>@Cat.CountryName(o.CountryId)</td> break;
@@ -496,6 +498,17 @@
     private string Usd(double v) => Ingles ? "US$ " + v.ToString("#,##0", RotulosEn.EnUs) : Fmt.Usd(v);
     private string Pct(double v) => Ingles ? v.ToString("0", RotulosEn.EnUs) + "%" : Fmt.Pct(v);
     private string Mostrar(string campo, string? valor) => Ingles ? RotulosEn.CrmMostrar(campo, valor) : AlteracoesCrm.Mostrar(campo, valor);
+    private string StatusTxt(Opportunity o) => EtapasFechadas.Status(o) switch
+    {
+        EtapasFechadas.Ganha => T("Ganha (pedido recebido)", "Won (order received)"),
+        EtapasFechadas.Perdida => T("Perdida", "Lost"),
+        EtapasFechadas.Abandonada => T("Abandonada", "Abandoned"),
+        _ => T("Em aberto", "Open"),
+    };
+    private static string StatusCss(Opportunity o) => EtapasFechadas.Status(o) switch
+    {
+        EtapasFechadas.Ganha => "ganha", EtapasFechadas.Perdida => "perdida", EtapasFechadas.Abandonada => "abandonada", _ => "aberto",
+    };
     private static string Dash(string? s) => string.IsNullOrWhiteSpace(s) || s == "—" ? "—" : s!;
 
     // ---- Alterado no sistema: o valor gravado é diferente do que o CRM trouxe ----
