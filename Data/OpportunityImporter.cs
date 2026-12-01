@@ -613,8 +613,8 @@ public sealed class OpportunityImporter
             "qualification" => "Qualification",
             "value proposal" => "Arrived at Agreement on Need",
             "quote submission" => "Proposal Pending/Waiting",
-            "quote clarification" => "Negotiation Phase/Review",
-            "closing" => "Verbal Commitment",
+            "quote clarification" => "Verbal Commitment",
+            "closing" => "Negotiation Phase/Review",
             "" => "",
             _ => afmStage.Trim(),   // etapa desconhecida: preserva o texto original
         };
