@@ -17,7 +17,7 @@
         <button class="btn-ghost" title="Reler as planilhas da rede agora" disabled="@_lendo" @onclick="() => Carregar(true)">@Icons.Svg("import")Atualizar</button>
         @if (OrdemColunas.Length > 0)
         {
-            <button class="btn-ghost" title="Voltar as colunas das tabelas para a ordem original da planilha" @onclick="RestaurarColunas">@Icons.Svg("history")Ordem original das colunas</button>
+            <button class="btn-ghost" title="Voltar as colunas das tabelas para a ordem e a largura originais" @onclick="RestaurarColunas">@Icons.Svg("history")Ordem original das colunas</button>
         }
         @if (_aba == "dados")
         {
@@ -88,6 +88,7 @@ else if (_dados is { } d)
         }
         <MultiFilter Label="Aplicador" AllText="Todos" Options="Aplicadores" Selected="_aplicadores" OnChanged="StateHasChanged" />
         <MultiFilter Label="Vendedor" AllText="Todos" Options="Vendedores" Selected="_vendedores" OnChanged="StateHasChanged" />
+        <MultiFilter Label="Status" AllText="Todos" Options="Statuses" Selected="_status" OnChanged="StateHasChanged" />
         <label class="flt-toggle @(_soAtrasadas ? "on" : "")" title="Só as propostas atrasadas: sem data de envio (Actual em branco), prazo do cliente (Due) já passado e não fechadas no CRM"><input type="checkbox" @bind="_soAtrasadas" />@Icons.Svg("alert")<span>Atrasadas</span></label>
         <label class="flt-toggle @(_soPendentes ? "on" : "")" title="Só as propostas pendentes de envio (Actual em branco) e não fechadas no CRM"><input type="checkbox" @bind="_soPendentes" />@Icons.Svg("clock")<span>Pendentes</span></label>
         <label class="flt-toggle @(_soIc ? "on" : "")" title="Só as propostas com origem intercompany: BU de origem preenchida (AFM, BU_IC_FR ou BU_RFQ_IC)"><input type="checkbox" @bind="_soIc" />@Icons.Svg("layers")<span>Origem IC</span></label>
@@ -110,7 +111,7 @@ else if (_dados is { } d)
                 <div class="fb-sum"><span class="fb-sum-k">Valor TOTAL</span><span class="fb-sum-v pos">@Fmt.Brl(Linhas.Sum(l => l.ValorBrl))</span></div>
             }
         </div>
-        @if (_busca != "" || _origem != "" || _vendedores.Count > 0 || _aplicadores.Count > 0 || _soAtrasadas || _soPendentes || _soIc || _semRevisoes || _ano != "" || _meses.Count > 0 || _de is not null || _ate is not null)
+        @if (_busca != "" || _origem != "" || _vendedores.Count > 0 || _aplicadores.Count > 0 || _status.Count > 0 || _soAtrasadas || _soPendentes || _soIc || _semRevisoes || _ano != "" || _meses.Count > 0 || _de is not null || _ate is not null)
         {
             <button class="btn-link" @onclick="Limpar">@Icons.Svg("x")Limpar filtros</button>
         }
@@ -326,6 +327,9 @@ else if (_dados is { } d)
     private string _origem = "";
     private HashSet<string> _vendedores = new(StringComparer.OrdinalIgnoreCase);
     private HashSet<string> _aplicadores = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> _status = new(StringComparer.OrdinalIgnoreCase);   // coluna Status da planilha (sem ela, o estágio no CRM)
+    private const string SemStatus = "(sem status)";
+    private static string StatusDe(AplicacaoService.Linha l) => string.IsNullOrWhiteSpace(l.Status) ? SemStatus : l.Status.Trim();
     private bool _soAtrasadas;   // sem Actual e com o Due já vencido
     private bool _soPendentes;   // sem Actual (ainda não enviada)
     private bool _soIc;          // só com BU de origem intercompany
@@ -377,6 +381,7 @@ else if (_dados is { } d)
         if (firstRender) _ref ??= DotNetObjectReference.Create(this);
         foreach (var t in TabelasIds)
             try { await JS.InvokeVoidAsync("colOrder.init", "apl-th-" + t, _ref, ChaveColunas); } catch { }
+        try { await JS.InvokeVoidAsync("colResize.apply"); } catch { }   // larguras guardadas pelo usuário
         if (_aba != "desempenho") return;
         try { await JS.InvokeVoidAsync("appLayout.ligar", _ref, LayoutSalvo); } catch { }
         try { await JS.InvokeVoidAsync("worldMap.init", MapId, _ref); } catch { }
@@ -407,6 +412,8 @@ else if (_dados is { } d)
     // ---- filtros --------------------------------------------------------------
     private IEnumerable<string> Vendedores => Nomes(l => l.Vendedor);
     private IEnumerable<string> Aplicadores => Nomes(l => l.Aplicador);
+    private IEnumerable<string> Statuses => (_dados?.Linhas ?? new()).Where(l => _setorFixo == "" || l.Origem == _setorFixo).Select(StatusDe)
+        .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s == SemStatus).ThenBy(s => s, StringComparer.CurrentCultureIgnoreCase);
     private IEnumerable<string> Nomes(Func<AplicacaoService.Linha, string> pega) =>
         (_dados?.Linhas ?? new()).Select(pega).Where(s => !string.IsNullOrWhiteSpace(s))
             .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s, StringComparer.CurrentCultureIgnoreCase);
@@ -430,6 +437,7 @@ else if (_dados is { } d)
             if (_origem != "") q = q.Where(l => l.Origem == _origem);
             if (_vendedores.Count > 0) q = q.Where(l => _vendedores.Contains(l.Vendedor));
             if (_aplicadores.Count > 0) q = q.Where(l => _aplicadores.Contains(l.Aplicador));
+            if (_status.Count > 0) q = q.Where(l => _status.Contains(StatusDe(l)));
             if (_soAtrasadas) q = q.Where(Atrasada);
             if (_soPendentes) q = q.Where(Pendente);
             if (_soIc) q = q.Where(l => l.BuOrigem != "");
@@ -484,7 +492,7 @@ else if (_dados is { } d)
     {
         _busca = ""; _origem = ""; _soAtrasadas = false; _soPendentes = false; _soIc = false; _semRevisoes = false;
         _de = _ate = null; _ano = ""; _meses.Clear();
-        _vendedores.Clear(); _aplicadores.Clear();
+        _vendedores.Clear(); _aplicadores.Clear(); _status.Clear();
     }
 
     // ---- ordem das colunas (arrastar o cabeçalho) ------------------------------
@@ -528,24 +536,90 @@ else if (_dados is { } d)
         StateHasChanged();
     });
 
-    private void RestaurarColunas() => ColPrefs.Reset(_login, ChaveColunas);
+    private async Task RestaurarColunas()
+    {
+        ColPrefs.Reset(_login, ChaveColunas);
+        try { await JS.InvokeVoidAsync("colResize.reset", ChaveColunas); } catch { }   // larguras voltam ao automático
+    }
 
     // ---- tabela de propostas (mesma nas duas abas) ------------------------------
     // colunaExtra/extra: uma coluna a mais no fim (ex.: "Dias de atraso");
     // classeLinha: destaque das linhas (ex.: vermelho das atrasadas).
     // id: nome da tabela (dados/atrasadas/pendentes/lista) — cada cabeçalho é
     // arrastável e todas compartilham a mesma ordem de colunas do usuário.
+    // Ordenação por coluna de data, por tabela: clicar no cabeçalho alterna
+    // crescente (mais antiga primeiro) e decrescente. Sem data vai para o fim.
+    private readonly Dictionary<string, (int Col, bool Asc)> _ordem = new();
+
+    private void OrdenarPor(string tabela, int col) =>
+        _ordem[tabela] = _ordem.TryGetValue(tabela, out var o) && o.Col == col ? (col, !o.Asc) : (col, true);
+
+    private string SetaOrdem(string tabela, int col) =>
+        _ordem.TryGetValue(tabela, out var o) && o.Col == col ? (o.Asc ? "▲" : "▼") : "↕";
+
+    private List<AplicacaoService.Linha> Ordenar(string tabela, List<AplicacaoService.Linha> rows)
+    {
+        if (!_ordem.TryGetValue(tabela, out var o)) return rows;
+        var comData = rows.Select(l => (L: l, D: DataCel(l.Valores[o.Col]))).ToList();
+        var com = comData.Where(x => x.D is not null);
+        var ordenadas = (o.Asc ? com.OrderBy(x => x.D) : com.OrderByDescending(x => x.D)).Select(x => x.L);
+        return ordenadas.Concat(comData.Where(x => x.D is null).Select(x => x.L)).ToList();
+    }
+
+    private static readonly string[] FormatosData = { "yyyy-MM-dd", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-ddTHH:mm:ss", "dd/MM/yyyy", "d/M/yyyy", "dd/MM/yyyy HH:mm", "dd/MM/yyyy HH:mm:ss", "dd-MM-yyyy" };
+    private static DateTime? DataCel(string? v)
+    {
+        var t = (v ?? "").Trim();
+        if (t.Length < 6) return null;
+        if (DateTime.TryParseExact(t, FormatosData, Inv, System.Globalization.DateTimeStyles.None, out var d)) return d;
+        return DateTime.TryParse(t, _pt, System.Globalization.DateTimeStyles.None, out d) && d.Year is > 1990 and < 2100 ? d : null;
+    }
+
+    // Colunas de data: a "Actual" e as que, em 80% ou mais das células preenchidas, trazem uma data.
+    private HashSet<int> _colsData = new();
+    private AplicacaoService.Dados? _colsDataDe;
+    private HashSet<int> ColunasData(AplicacaoService.Dados d)
+    {
+        if (ReferenceEquals(_colsDataDe, d)) return _colsData;
+        _colsDataDe = d;
+        _colsData = new HashSet<int>();
+        foreach (var c in d.Colunas)
+        {
+            if (c.Indice == d.IndiceValor) continue;
+            if (OpportunityImporter.Normalizar(c.Rotulo) == "actual") { _colsData.Add(c.Indice); continue; }
+            var cheias = d.Linhas.Select(l => l.Valores[c.Indice]).Where(v => !string.IsNullOrWhiteSpace(v)).Take(400).ToList();
+            if (cheias.Count > 0 && cheias.Count(v => DataCel(v) is not null) >= cheias.Count * 0.8) _colsData.Add(c.Indice);
+        }
+        return _colsData;
+    }
+
     private RenderFragment Tabela(string id, AplicacaoService.Dados d, List<AplicacaoService.Linha> rows, string altura,
                                   string? colunaExtra = null, Func<AplicacaoService.Linha, string>? extra = null, string classeLinha = "") =>
+        TabelaCore(id, d, Ordenar(id, rows), altura, colunaExtra, extra, classeLinha);
+
+    // Cabeçalhos: arrastar move a coluna; a borda direita ajusta a largura (guardada no
+    // navegador, a mesma para todas as tabelas da tela); clicar numa coluna de data ordena.
+    private RenderFragment TabelaCore(string id, AplicacaoService.Dados d, List<AplicacaoService.Linha> rows, string altura,
+                                  string? colunaExtra, Func<AplicacaoService.Linha, string>? extra, string classeLinha) =>
         @<div class="table-wrap tbl-compact" style="max-height:@altura;overflow:auto">
-            <table class="grid-tbl">
+            <table class="grid-tbl" data-rsz="@ChaveColunas">
                 <thead>
                     <tr id="apl-th-@id" class="th-drag">
-                        <th class="center">Origem</th>
-                        @if (colunaExtra is not null) { <th class="right">@colunaExtra</th> }
+                        <th class="center" data-rk="_origem">Origem<span class="col-rsz" title="Arraste para ajustar a largura · duplo clique volta ao automático"></span></th>
+                        @if (colunaExtra is not null) { <th class="right" data-rk="_extra">@colunaExtra<span class="col-rsz" title="Arraste para ajustar a largura · duplo clique volta ao automático"></span></th> }
                         @foreach (var c in Colunas(d))
                         {
-                            <th class="@(c.Indice == d.IndiceValor ? "right" : "")" draggable="true" data-key="@c.Letra" title="@c.Rotulo (@c.Origem) — arraste para mover a coluna">@c.Rotulo</th>
+                            var col = c.Indice;
+                            if (ColunasData(d).Contains(col))
+                            {
+                                <th class="th-sort @(_ordem.TryGetValue(id, out var oo) && oo.Col == col ? "sorted" : "")" draggable="true" data-key="@c.Letra"
+                                    title="@c.Rotulo (@c.Origem) — clique para ordenar por data (crescente / decrescente) · arraste para mover"
+                                    @onclick="() => OrdenarPor(id, col)">@c.Rotulo<span class="sort-ic">@SetaOrdem(id, col)</span><span class="col-rsz" title="Arraste para ajustar a largura · duplo clique volta ao automático"></span></th>
+                            }
+                            else
+                            {
+                                <th class="@(c.Indice == d.IndiceValor ? "right" : "")" draggable="true" data-key="@c.Letra" title="@c.Rotulo (@c.Origem) — arraste para mover a coluna">@c.Rotulo<span class="col-rsz" title="Arraste para ajustar a largura · duplo clique volta ao automático"></span></th>
+                            }
                         }
                     </tr>
                 </thead>
