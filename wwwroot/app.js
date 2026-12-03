@@ -1086,3 +1086,76 @@ window.vpPdfMulti = {
     },
     cancelar() { document.getElementById('vp-pdf-multi')?.remove(); },
 };
+
+// ---------------------------------------------------------------------------
+// Largura das colunas (arrastar a borda direita do cabeçalho).
+//
+// O puxador (.col-rsz) é escrito pelo Razor dentro de cada <th>; aqui só se
+// escuta o arraste (delegação no documento) e se grava a largura no
+// localStorage do navegador, por tabela-chave e coluna (data-key / data-rk).
+// apply() reaplica as larguras depois de cada render, porque o Blazor não
+// mexe no style do <th>. O cabeçalho é arrastável (ordem das colunas): o
+// puxador desliga isso enquanto a pessoa ajusta a largura.
+// ---------------------------------------------------------------------------
+window.colResize = (function () {
+    const ler = (chave) => { try { return JSON.parse(localStorage.getItem('colw:' + chave) || '{}'); } catch { return {}; } };
+    const gravar = (chave, obj) => { try { localStorage.setItem('colw:' + chave, JSON.stringify(obj)); } catch { } };
+    const idCol = (th) => th.getAttribute('data-key') || th.getAttribute('data-rk') || '';
+    const fixar = (th, px) => { th.style.width = px + 'px'; th.style.minWidth = px + 'px'; th.style.maxWidth = px + 'px'; };
+    let ativo = null;
+
+    document.addEventListener('mousedown', (e) => {
+        const h = e.target.closest && e.target.closest('.col-rsz');
+        if (!h) return;
+        const th = h.closest('th'), tabela = h.closest('table');
+        if (!th || !tabela) return;
+        e.preventDefault(); e.stopPropagation();
+        ativo = { th, tabela, x: e.clientX, w: th.getBoundingClientRect().width, drag: th.draggable };
+        th.draggable = false;
+        tabela.classList.add('rsz-on');
+        document.body.style.cursor = 'col-resize';
+    }, true);
+    document.addEventListener('mousemove', (e) => {
+        if (!ativo) return;
+        fixar(ativo.th, Math.max(48, Math.round(ativo.w + e.clientX - ativo.x)));
+    });
+    document.addEventListener('mouseup', () => {
+        if (!ativo) return;
+        const { th, tabela, drag } = ativo;
+        ativo = null;
+        th.draggable = drag;
+        document.body.style.cursor = '';
+        const chave = tabela.getAttribute('data-rsz');
+        if (chave) { const m = ler(chave); m[idCol(th)] = Math.round(th.getBoundingClientRect().width); gravar(chave, m); }
+        // o clique que segue o arraste não deve ordenar a coluna
+        setTimeout(() => tabela.classList.remove('rsz-on'), 0);
+    });
+    document.addEventListener('click', (e) => {
+        if (e.target.closest && e.target.closest('.col-rsz')) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+    document.addEventListener('dblclick', (e) => {
+        const h = e.target.closest && e.target.closest('.col-rsz');
+        if (!h) return;
+        // duplo clique no puxador: volta a coluna à largura automática
+        const th = h.closest('th'), tabela = h.closest('table');
+        th.style.width = th.style.minWidth = th.style.maxWidth = '';
+        const chave = tabela && tabela.getAttribute('data-rsz');
+        if (chave) { const m = ler(chave); delete m[idCol(th)]; gravar(chave, m); }
+        e.stopPropagation();
+    }, true);
+
+    return {
+        /** Reaplica as larguras guardadas em todas as tabelas com data-rsz. */
+        apply: function () {
+            document.querySelectorAll('table[data-rsz]').forEach(t => {
+                const m = ler(t.getAttribute('data-rsz'));
+                t.querySelectorAll('thead th').forEach(th => { const px = m[idCol(th)]; if (px) fixar(th, px); });
+            });
+        },
+        /** Esquece as larguras de uma chave (todas as colunas voltam ao automático). */
+        reset: function (chave) {
+            try { localStorage.removeItem('colw:' + chave); } catch { }
+            document.querySelectorAll('table[data-rsz="' + chave + '"] thead th').forEach(th => { th.style.width = th.style.minWidth = th.style.maxWidth = ''; });
+        }
+    };
+})();

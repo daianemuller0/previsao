@@ -3614,3 +3614,13 @@ body.vp-pdf .vp-pdf-alvo { max-width: none !important; margin: 0 !important; box
 .st-tag.st-ganha { background: #e7f6ec; color: #1f7a45; }
 .st-tag.st-perdida { background: #fdecea; color: #b42318; }
 .st-tag.st-abandonada { background: #f1f2f4; color: #5b6472; }
+
+/* Largura ajustável das colunas (puxador na borda direita do cabeçalho) */
+table[data-rsz] thead th { position: relative; }
+.col-rsz { position: absolute; top: 0; right: -3px; width: 7px; height: 100%; cursor: col-resize; z-index: 2; }
+.col-rsz:hover, table.rsz-on .col-rsz { background: color-mix(in srgb, var(--primary) 35%, transparent); }
+table[data-rsz] td { overflow-wrap: anywhere; }
+/* Cabeçalho de data: clicar ordena (crescente / decrescente) */
+th.th-sort { cursor: pointer; user-select: none; }
+th.th-sort .sort-ic { margin-left: 4px; font-size: 11px; color: var(--text-3, #8a94a6); }
+th.th-sort.sorted .sort-ic { color: var(--primary); }

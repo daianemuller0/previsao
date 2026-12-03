@@ -63,6 +63,9 @@ public sealed class AplicacaoService
         /// <summary>Proposta fechada no CRM (Closed, Closed Won, Closed Lost, Closed
         /// Abandoned…): fica fora de atrasadas e pendentes.</summary>
         public bool Fechada => OpportunityImporter.Normalizar(Estagio).StartsWith("closed", StringComparison.Ordinal);
+        /// <summary>Status da proposta para o filtro da tela: a coluna "Status" da planilha (Aplicadores:Colunas:Status
+        /// sobrepõe); sem ela, o estágio no CRM.</summary>
+        public string Status { get; init; } = "";
     }
 
     public sealed class Dados
@@ -136,7 +139,7 @@ public sealed class AplicacaoService
     /// <summary>Posições dos campos dos gráficos numa planilha.</summary>
     private sealed class Posicoes
     {
-        public int Actual = -1, Due = -1, Eng = -1, Sales = -1, Ind = -1, Bu = -1, Gm = -1, Pais = -1, Cat = -1, Est = -1, Ref = -1;
+        public int Actual = -1, Due = -1, Eng = -1, Sales = -1, Ind = -1, Bu = -1, Gm = -1, Pais = -1, Cat = -1, Est = -1, Ref = -1, Sta = -1;
     }
 
     private Posicoes Resolver(Planilha p, string origem, Dados d)
@@ -156,6 +159,8 @@ public sealed class AplicacaoService
             Ind = Pos("Industry"), Bu = Pos("BU"), Gm = Pos("GM"), Pais = Pos("Country"), Cat = Pos("Category"), Est = Pos("Stage"),
         };
         // Referência da cotação (só AFM): usada para desconsiderar revisões. Sem aviso se faltar.
+        // Status (filtro da tela): coluna "Status" da planilha; sem aviso se faltar (cai no estágio).
+        r.Sta = AcharCampo(p, new[] { "status", "status description", "situacao", "situação" }, _cfg[$"Aplicadores:Colunas:Status:{(nb ? "Nb" : "Afm")}"]);
         if (!nb) r.Ref = AcharCampo(p, new[] { "quotereference", "quote reference", "quote ref" }, _cfg["Aplicadores:Colunas:QuoteReference:Afm"]);
         // Vendedor e aplicador têm a letra combinada como reserva, se o título não casar.
         if (r.Eng < 0) r.Eng = Idx(nb ? ColAplicadorNb : ColAplicadorAfm);
@@ -346,6 +351,7 @@ public sealed class AplicacaoService
                 Industry = p.Texto(row, c.Ind), Bu = p.Texto(row, c.Bu), Gm = gm,
                 Country = p.Texto(row, c.Pais), Category = p.Texto(row, c.Cat),
                 Estagio = p.Texto(row, c.Est),
+                Status = (p.Texto(row, c.Sta) is { Length: > 0 } st ? st : p.Texto(row, c.Est)).Trim(),
                 BuOrigem = iBuOrigem >= 0 ? (l.Valores[iBuOrigem] ?? "").Trim() : "",
                 Chave = chave,
                 Referencia = nb ? "" : (c.Ref >= 0 && p.Texto(row, c.Ref) is { Length: > 0 } rf ? rf.Trim() : chave),
