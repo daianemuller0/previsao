@@ -580,10 +580,14 @@ else if (_dados is { } d)
     private string SetaOrdem(string tabela, int col) =>
         _ordem.TryGetValue(tabela, out var o) && o.Col == col ? (o.Asc ? "▲" : "▼") : "↕";
 
+    // Coluna fixa "Due" (prazo do cliente) em todas as tabelas, quando a tabela não traz a sua.
+    private const int ColDue = -10;
+    private bool DueFixo(AplicacaoService.Dados d) => !d.Colunas.Any(c => OpportunityImporter.Normalizar(c.Rotulo) is "due" or "due date");
+
     private List<AplicacaoService.Linha> Ordenar(string tabela, List<AplicacaoService.Linha> rows)
     {
         if (!_ordem.TryGetValue(tabela, out var o)) return rows;
-        var comData = rows.Select(l => (L: l, D: DataCel(l.Valores[o.Col]))).ToList();
+        var comData = rows.Select(l => (L: l, D: o.Col == ColDue ? l.Due : DataCel(l.Valores[o.Col]))).ToList();
         var com = comData.Where(x => x.D is not null);
         var ordenadas = (o.Asc ? com.OrderBy(x => x.D) : com.OrderByDescending(x => x.D)).Select(x => x.L);
         return ordenadas.Concat(comData.Where(x => x.D is null).Select(x => x.L)).ToList();
@@ -630,6 +634,11 @@ else if (_dados is { } d)
                     <tr id="apl-th-@id" class="th-drag">
                         <th class="center" data-rk="_origem">Origem<span class="col-rsz" title="Arraste para ajustar a largura · duplo clique volta ao automático"></span></th>
                         @if (colunaExtra is not null) { <th class="right" data-rk="_extra">@colunaExtra<span class="col-rsz" title="Arraste para ajustar a largura · duplo clique volta ao automático"></span></th> }
+                        @if (DueFixo(d))
+                        {
+                            <th class="th-sort nowrap @(_ordem.TryGetValue(id, out var od) && od.Col == ColDue ? "sorted" : "")" data-rk="_due"
+                                title="Due — prazo do cliente · clique para ordenar (crescente / decrescente)" @onclick="() => OrdenarPor(id, ColDue)">Due<span class="sort-ic">@SetaOrdem(id, ColDue)</span><span class="col-rsz" title="Arraste para ajustar a largura · duplo clique volta ao automático"></span></th>
+                        }
                         @foreach (var c in Colunas(d))
                         {
                             var col = c.Indice;
@@ -652,6 +661,7 @@ else if (_dados is { } d)
                         <tr class="clickable @classeLinha" title="Dois cliques abrem a proposta" @ondblclick="() => _detalhe = l">
                             <td class="center"><span class="setor-tag setor-@l.Origem.ToLower()">@l.Origem</span></td>
                             @if (extra is not null) { <td class="right num col-strong">@extra(l)</td> }
+                            @if (DueFixo(d)) { <td class="nowrap">@(l.Due is { } du ? du.ToString("dd/MM/yyyy") : "—")</td> }
                             @foreach (var c in Colunas(d))
                             {
                                 if (c.Indice == d.IndiceValor)
@@ -667,7 +677,7 @@ else if (_dados is { } d)
                     }
                     @if (rows.Count == 0)
                     {
-                        <tr><td colspan="@(d.Colunas.Count + (colunaExtra is not null ? 2 : 1))" class="empty">Nenhuma linha no recorte.</td></tr>
+                        <tr><td colspan="@(d.Colunas.Count + (colunaExtra is not null ? 2 : 1) + (DueFixo(d) ? 1 : 0))" class="empty">Nenhuma linha no recorte.</td></tr>
                     }
                 </tbody>
             </table>
@@ -988,6 +998,8 @@ else if (_dados is { } d)
         var col = 1;
         ws.Cell(1, col++).Value = "Origem";
         if (colunaExtra is not null) ws.Cell(1, col++).Value = colunaExtra;
+        var due = DueFixo(d);
+        if (due) ws.Cell(1, col++).Value = "Due";
         var colunas = Colunas(d);                  // mesma ordem da tela
         foreach (var c in colunas) ws.Cell(1, col++).Value = c.Rotulo;
         ws.Row(1).Style.Font.Bold = true;
@@ -1001,6 +1013,11 @@ else if (_dados is { } d)
             {
                 var v = extra(l);
                 if (int.TryParse(v, out var n)) ws.Cell(r, col).Value = n; else ws.Cell(r, col).Value = v;
+                col++;
+            }
+            if (due)
+            {
+                if (l.Due is { } du) { ws.Cell(r, col).Value = du; ws.Cell(r, col).Style.DateFormat.Format = "dd/mm/yyyy"; }
                 col++;
             }
             foreach (var c in colunas)
