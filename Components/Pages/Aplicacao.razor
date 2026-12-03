@@ -329,7 +329,30 @@ else if (_dados is { } d)
     private HashSet<string> _aplicadores = new(StringComparer.OrdinalIgnoreCase);
     private HashSet<string> _status = new(StringComparer.OrdinalIgnoreCase);   // coluna Status da planilha (sem ela, o estágio no CRM)
     private const string SemStatus = "(sem status)";
-    private static string StatusDe(AplicacaoService.Linha l) => string.IsNullOrWhiteSpace(l.Status) ? SemStatus : l.Status.Trim();
+    // Status = a coluna "Status" da própria tabela (AFM Q → NB R), a mesma que aparece na tela.
+    // Só se a tabela não tiver essa coluna, vale o campo lido da planilha (Status/estágio).
+    private int _iStatus = -2;
+    private AplicacaoService.Dados? _iStatusDe;
+    private int IndiceStatus
+    {
+        get
+        {
+            if (_dados is null) return -1;
+            if (!ReferenceEquals(_iStatusDe, _dados))
+            {
+                _iStatusDe = _dados;
+                var c = _dados.Colunas.FirstOrDefault(x => OpportunityImporter.Normalizar(x.Rotulo) == "status")
+                        ?? _dados.Colunas.FirstOrDefault(x => x.Letra == "R");
+                _iStatus = c?.Indice ?? -1;
+            }
+            return _iStatus;
+        }
+    }
+    private string StatusDe(AplicacaoService.Linha l)
+    {
+        var v = IndiceStatus >= 0 ? l.Valores[IndiceStatus] : l.Status;
+        return string.IsNullOrWhiteSpace(v) ? SemStatus : v.Trim();
+    }
     private bool _soAtrasadas;   // sem Actual e com o Due já vencido
     private bool _soPendentes;   // sem Actual (ainda não enviada)
     private bool _soIc;          // só com BU de origem intercompany
