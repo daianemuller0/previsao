@@ -68,6 +68,38 @@ builder.Services
         options.LoginPath = "/login";
         options.ExpireTimeSpan = TimeSpan.FromDays(7);
         options.SlidingExpiration = true;
+        // O login fica guardado por 7 dias, e as abas extras iam junto no cookie
+        // do dia do login: quem já estava logado não via a aba liberada depois.
+        // Aqui as abas extras são relidas da conta a cada 5 minutos, sem precisar
+        // sair e entrar.
+        options.Events.OnValidatePrincipal = ctx =>
+        {
+            var atual = ctx.Principal;
+            if (atual?.Identity is not ClaimsIdentity { IsAuthenticated: true } ident) return Task.CompletedTask;
+            var lido = atual.FindFirst(AccessRoles.AcessoLidoClaim)?.Value;
+            if (lido is not null && DateTime.TryParse(lido, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var quando)
+                && DateTime.UtcNow - quando < TimeSpan.FromMinutes(5)) return Task.CompletedTask;
+
+            string abas;
+            try
+            {
+                var conta = ctx.HttpContext.RequestServices.GetRequiredService<UserRepository>()
+                    .Get(atual.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "");
+                // Sem conta (credencial mestre de administração): mantém o que tinha.
+                abas = conta is null ? atual.FindFirst(AccessRoles.AbasClaim)?.Value ?? ""
+                                     : string.Join(";", conta.AbasExtrasList);
+            }
+            catch { return Task.CompletedTask; }   // pasta de dados indisponível: segue com o cookie atual
+
+            var nova = new ClaimsIdentity(
+                atual.Claims.Where(c => c.Type != AccessRoles.AbasClaim && c.Type != AccessRoles.AcessoLidoClaim),
+                ident.AuthenticationType);
+            nova.AddClaim(new Claim(AccessRoles.AbasClaim, abas));
+            nova.AddClaim(new Claim(AccessRoles.AcessoLidoClaim, DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture)));
+            ctx.ReplacePrincipal(new ClaimsPrincipal(nova));
+            ctx.ShouldRenew = true;
+            return Task.CompletedTask;
+        };
     });
 builder.Services.AddAuthorization(authOpts =>
 {
