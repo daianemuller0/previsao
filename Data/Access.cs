@@ -18,6 +18,7 @@ public sealed class AccessScope
     public string Role { get; init; } = AccessRoles.Vendedor;
     public bool All { get; init; }                       // vê a base inteira
     public string Setor { get; init; } = "";             // "AFM" = só Aftermarket; vazio = todos os setores
+    public string Abas { get; init; } = "";              // abas extras liberadas para o login (claim "abas")
     private readonly HashSet<string> _names = new();     // vendedores permitidos (normalizados)
 
     public AccessScope() { }
@@ -39,7 +40,7 @@ public sealed class AccessScope
         return false;
     }
 
-    public bool CanTab(string tabKey) => AccessRoles.CanTab(Role, tabKey);
+    public bool CanTab(string tabKey) => AccessRoles.CanTab(Role, tabKey, Abas);
 
     // Vê este setor? (coluna Setor da oportunidade / origem da planilha)
     public bool CanSeeSetor(string? setor) =>
@@ -67,6 +68,7 @@ public sealed class AccessScope
             Role = role,
             All = AccessRoles.SeesAll(role),
             Setor = AccessRoles.SetorFixo(role),
+            Abas = user.FindFirst(AccessRoles.AbasClaim)?.Value ?? "",
         };
     }
 

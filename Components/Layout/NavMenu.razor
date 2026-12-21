@@ -100,6 +100,7 @@
             var state = await AuthState;
             var role = state.User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value;
             if (!string.IsNullOrEmpty(role)) { _role = HowdenSalesForecast.Models.AccessRoles.Normalize(role); }
+            _abas = state.User.FindFirst(HowdenSalesForecast.Models.AccessRoles.AbasClaim)?.Value ?? "";
         }
         // O menu fica FORA da área que troca ao navegar, então o Blazor não o
         // redesenha sozinho: sem isso, o destaque azul continuava na guia
@@ -112,7 +113,9 @@
     public void Dispose() => Nav.LocationChanged -= AoNavegar;
 
     // Abas visíveis conforme o papel do login (controle de acesso).
-    private bool Allowed(string key) => HowdenSalesForecast.Models.AccessRoles.CanTab(_role, key);
+    // Abas visíveis conforme o papel do login + as abas extras liberadas para ele.
+    private string _abas = "";
+    private bool Allowed(string key) => HowdenSalesForecast.Models.AccessRoles.CanTab(_role, key, _abas);
 
     private bool IsActive(string route)
     {

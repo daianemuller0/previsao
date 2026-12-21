@@ -69,7 +69,16 @@ builder.Services
         options.ExpireTimeSpan = TimeSpan.FromDays(7);
         options.SlidingExpiration = true;
     });
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(authOpts =>
+{
+    // Abas que podem ser liberadas por login (Administração › abas extras):
+    // a página exige o papel que já tem a aba OU a aba no claim do login.
+    foreach (var (abaLib, _) in AccessRoles.AbasLiberaveis)
+        authOpts.AddPolicy(AccessRoles.PoliticaAba + abaLib, polAba => polAba.RequireAssertion(authCtx =>
+            authCtx.User.Identity?.IsAuthenticated == true &&
+            AccessRoles.CanTab(authCtx.User.FindFirst(ClaimTypes.Role)?.Value ?? "", abaLib,
+                               authCtx.User.FindFirst(AccessRoles.AbasClaim)?.Value)));
+});
 
 // --- Dados: DuckDB sobre Parquet numa pasta (padrão aprovado internamente) ---
 var dataFolder = builder.Configuration["Data:Folder"] ?? "data";
@@ -260,6 +269,7 @@ app.MapPost("/auth/login", async (HttpContext http, IConfiguration cfg, UserRepo
             new(ClaimTypes.Name, user.Nome),
             new(ClaimTypes.Role, AccessRoles.Normalize(user.Role)),
             new(AccessScope.VendedoresClaim, user.Vendedores),
+            new(AccessRoles.AbasClaim, string.Join(";", user.AbasExtrasList)),
         };
     }
 
