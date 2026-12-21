@@ -13,6 +13,7 @@ public class AppUser
     public string Salt { get; set; } = "";         // sal do hash da senha
     public string Hash { get; set; } = "";         // SHA-256(sal + senha)
     public string Vendedores { get; set; } = "";   // canônicos separados por ';' (só role vendedor)
+    public string AbasExtras { get; set; } = "";   // abas liberadas além das do papel, separadas por ';' (ex.: "vendido")
     public string Ativo { get; set; } = "Sim";
     public string UpdatedBy { get; set; } = "";
     public string UpdatedAt { get; set; } = "";
@@ -27,6 +28,9 @@ public class AppUser
 
     public List<string> VendedorList =>
         Vendedores.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+
+    /// <summary>Abas extras válidas deste login (só as de <see cref="AccessRoles.AbasLiberaveis"/>).</summary>
+    public List<string> AbasExtrasList => AccessRoles.ParseExtras(AbasExtras);
 }
 
 // Papéis de acesso e as abas que cada um enxerga.
@@ -74,4 +78,30 @@ public static class AccessRoles
 
     public static bool CanTab(string role, string tabKey) =>
         Tabs.TryGetValue(Normalize(role), out var keys) && keys.Contains(tabKey);
+
+    // ---- Abas extras por login ----
+    // Uma aba pode ser liberada para um login específico, sem mudar o papel
+    // (que valeria para todos daquele papel). Só entram aqui abas cuja página
+    // é protegida pela política "aba:<chave>" — as outras abas de administrador
+    // têm regras internas só para admin e não funcionariam liberadas assim.
+    public static readonly (string Key, string Label)[] AbasLiberaveis =
+    {
+        ("vendido", "Vendido"),
+    };
+
+    /// <summary>Claim com as abas extras do login (separadas por ';').</summary>
+    public const string AbasClaim = "abas";
+
+    /// <summary>Prefixo das políticas de autorização por aba (ex.: "aba:vendido").</summary>
+    public const string PoliticaAba = "aba:";
+
+    public static List<string> ParseExtras(string? abas) =>
+        (abas ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(a => a.ToLowerInvariant())
+            .Where(a => AbasLiberaveis.Any(x => x.Key == a))
+            .Distinct().ToList();
+
+    /// <summary>Aba permitida pelo papel OU liberada para o login.</summary>
+    public static bool CanTab(string role, string tabKey, string? abasExtras) =>
+        CanTab(role, tabKey) || ParseExtras(abasExtras).Contains(tabKey);
 }

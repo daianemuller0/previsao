@@ -1,5 +1,5 @@
 @page "/vendido"
-@attribute [Authorize(Roles = "admin")]
+@attribute [Authorize(Policy = "aba:vendido")]
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @using System.Globalization
 @inject VendidoService Svc

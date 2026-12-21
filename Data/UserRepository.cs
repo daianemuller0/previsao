@@ -17,7 +17,7 @@ public class UserRepository
     // a chave do usuário (o login) é gravada na coluna "id". Entidade nova para
     // ignorar arquivos de um esquema anterior incompatível.
     private const string Ent = "app_users";
-    private const string Cols = "id, nome, role, salt, hash, vendedores, ativo, updated_by, updated_at";
+    private const string Cols = "id, nome, role, salt, hash, vendedores, ativo, updated_by, updated_at, abas_extras";
 
     // Senha padrão inicial de todos os logins semeados (o admin troca depois).
     public const string DefaultPassword = "howden2026";
@@ -35,7 +35,7 @@ public class UserRepository
             Login = S(r, 0), Nome = S(r, 1), Role = string.IsNullOrWhiteSpace(S(r, 2)) ? AccessRoles.Vendedor : S(r, 2),
             Salt = S(r, 3), Hash = S(r, 4), Vendedores = S(r, 5),
             Ativo = string.IsNullOrWhiteSpace(S(r, 6)) ? "Sim" : S(r, 6),
-            UpdatedBy = S(r, 7), UpdatedAt = S(r, 8),
+            UpdatedBy = S(r, 7), UpdatedAt = S(r, 8), AbasExtras = S(r, 9),
         });
         return list.Where(u => !string.IsNullOrWhiteSpace(u.Login))
                    .OrderBy(u => u.Nome, StringComparer.CurrentCultureIgnoreCase).ToList();
@@ -58,6 +58,7 @@ public class UserRepository
             new("id", u.Login), new("nome", u.Nome), new("role", u.Role),
             new("salt", u.Salt), new("hash", u.Hash), new("vendedores", u.Vendedores),
             new("ativo", u.Ativo), new("updated_by", u.UpdatedBy), new("updated_at", u.UpdatedAt),
+            new("abas_extras", u.AbasExtras),
         });
     }
 
@@ -102,6 +103,7 @@ public class UserRepository
 
         foreach (var (nome, role, vendedores) in SeedList)
         {
+            var abasSeed = AbasSeed.TryGetValue(nome, out var a) ? a : Array.Empty<string>();
             var login = LoginFor(nome);
             if (!existing.TryGetValue(login, out var u) && porNome.TryGetValue(nome, out var porNomeHit))
                 u = porNomeHit;
@@ -111,11 +113,24 @@ public class UserRepository
                 {
                     Login = login, Nome = nome, Role = role,
                     Vendedores = string.Join(";", vendedores), Ativo = "Sim",
+                    AbasExtras = string.Join(";", abasSeed),
                 };
                 SetPassword(novo, DefaultPassword);
                 Save(novo, actor);
                 continue;
             }
+            // Abas extras das regras: garante (une), sem remover as do admin.
+            if (abasSeed.Length > 0)
+            {
+                var abas = u.AbasExtrasList;
+                var faltam = abasSeed.Where(x => !abas.Contains(x)).ToList();
+                if (faltam.Count > 0)
+                {
+                    u.AbasExtras = string.Join(";", abas.Concat(faltam));
+                    Save(u, actor);
+                }
+            }
+
             // Conta existente: promove ao papel especial das regras (Controle /
             // Diretor) quando ainda está como vendedor. Nunca rebaixa nem desfaz
             // uma promoção feita pelo admin.
@@ -146,6 +161,12 @@ public class UserRepository
             .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark).ToArray());
         return string.Join(".", n.Split(' ', StringSplitOptions.RemoveEmptyEntries));
     }
+
+    // Abas liberadas para um login além das do papel (ver AccessRoles.AbasLiberaveis).
+    private static readonly Dictionary<string, string[]> AbasSeed = new(StringComparer.CurrentCultureIgnoreCase)
+    {
+        ["Andre Carvalho"] = new[] { "vendido" },
+    };
 
     // (Nome, papel, carteira permitida) — conforme o PDF de regras de acesso.
     private static readonly (string Nome, string Role, string[] Vendedores)[] SeedList =

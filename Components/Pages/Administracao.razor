@@ -32,7 +32,7 @@
                         <td class="col-strong">@u.Nome</td>
                         <td><code>@u.Login</code></td>
                         <td><span class="badge @RoleCss(u.Role)">@AccessRoles.Label(u.Role)</span></td>
-                        <td class="muted" style="font-size:11.5px">@string.Join(" · ", AbasDe(u.Role))</td>
+                        <td class="muted" style="font-size:11.5px">@string.Join(" · ", AbasDe(u.Role))@if (ExtrasDe(u).Length > 0) {<span> · </span><b title="Aba liberada só para este login">+ @string.Join(" · ", ExtrasDe(u))</b>}</td>
                         <td>@(u.ScopeAll ? (u.SetorFixo != "" ? $"Todos os vendedores · só {u.SetorFixo}" : "Todos os vendedores") : (u.VendedorList.Count == 0 ? "—" : string.Join(", ", u.VendedorList)))</td>
                         <td class="center">@(u.IsActive ? Mark("Sim") : Mark("Não"))</td>
                         <td class="center actions-col">
@@ -60,6 +60,7 @@
                 <tr><td class="col-strong">Controle</td><td>Oportunidades · Visão Executiva · Controle</td><td>Todos os vendedores</td></tr>
                 <tr><td class="col-strong">Gestor Aftermarket</td><td>Visão Executiva · Oportunidades · Controle · Aplicação</td><td>Todos os vendedores, só o setor AFM (nada de NB)</td></tr>
                 <tr><td class="col-strong">Administrador</td><td>Todas as abas + configurações</td><td>Todos os vendedores</td></tr>
+                <tr><td class="col-strong">Abas extras</td><td>Vendido, liberada por login (editar o login)</td><td>Vendido mostra o total de todos os vendedores</td></tr>
             </tbody>
         </table>
     </div>
@@ -110,6 +111,25 @@
             </div>
         }
 
+        @{ var liberaveis = AccessRoles.AbasLiberaveis.Where(a => !AccessRoles.CanTab(_edit.Role, a.Key)).ToList(); }
+        @if (liberaveis.Count > 0)
+        {
+            <div class="fu-tpl" style="margin-top:8px">
+                <div class="fu-tpl-h">Abas extras para este login</div>
+                <p class="muted" style="font-size:11.5px;margin:0 0 8px">Libera a aba só para esta pessoa, sem mudar o papel. A aba Vendido mostra o vendido de todos os vendedores, não só da carteira. Vale a partir do próximo login da pessoa.</p>
+                <div class="cfg-chips" style="gap:6px 14px">
+                    @foreach (var a in liberaveis)
+                    {
+                        var key = a.Key;
+                        <label class="flt-toggle @(_editAbas.Contains(key) ? "on" : "")" style="cursor:pointer">
+                            <input type="checkbox" checked="@_editAbas.Contains(key)" @onchange="e => ToggleAba(key, e)" />
+                            <span>@a.Label</span>
+                        </label>
+                    }
+                </div>
+            </div>
+        }
+
         <div class="modal-actions">
             @if (!_editNew) { <button class="btn-danger-ghost" @onclick="() => DeleteUser(_edit)">@Icons.Svg("trash")Excluir</button> }
             <div class="filterbar-spacer"></div>
@@ -137,6 +157,7 @@
     private string _editPass = "";
     private HashSet<string> _editVend = new(StringComparer.CurrentCultureIgnoreCase);
     private List<string> _editVendOptions = new();
+    private HashSet<string> _editAbas = new();
 
     protected override async Task OnInitializedAsync()
     {
@@ -160,6 +181,7 @@
         _editNew = true; _editErr = ""; _editPass = ""; _loginOriginal = "";
         _editVend = new(StringComparer.CurrentCultureIgnoreCase);
         _editVendOptions = _vendOptions.ToList();
+        _editAbas = new();
     }
 
     private void OpenEdit(AppUser u)
@@ -167,8 +189,9 @@
         _edit = new AppUser
         {
             Login = u.Login, Nome = u.Nome, Role = u.Role, Salt = u.Salt, Hash = u.Hash,
-            Vendedores = u.Vendedores, Ativo = u.Ativo,
+            Vendedores = u.Vendedores, Ativo = u.Ativo, AbasExtras = u.AbasExtras,
         };
+        _editAbas = new(u.AbasExtrasList);
         _editNew = false; _editErr = ""; _editPass = ""; _loginOriginal = u.Login;
         _editVend = new(u.VendedorList, StringComparer.CurrentCultureIgnoreCase);
         // Garante que nomes já atribuídos apareçam mesmo se não estiverem no catálogo.
@@ -179,6 +202,11 @@
     private void ToggleVend(string name, ChangeEventArgs e)
     {
         if (e.Value is true) _editVend.Add(name); else _editVend.Remove(name);
+    }
+
+    private void ToggleAba(string key, ChangeEventArgs e)
+    {
+        if (e.Value is true) _editAbas.Add(key); else _editAbas.Remove(key);
     }
 
     private void SaveUser()
@@ -200,6 +228,9 @@
         }
 
         _edit.Vendedores = _edit.Role == AccessRoles.Vendedor ? string.Join(";", _editVend) : "";
+        // Abas extras: só as liberáveis que o papel ainda não tem.
+        _edit.AbasExtras = string.Join(";", AccessRoles.ParseExtras(string.Join(";", _editAbas))
+            .Where(a => !AccessRoles.CanTab(_edit.Role, a)));
 
         // Senha: nova conta usa a padrão se em branco; edição mantém se em branco.
         if (!string.IsNullOrWhiteSpace(_editPass)) Users.SetPassword(_edit, _editPass.Trim());
@@ -236,6 +267,9 @@
 
     private static string[] AbasDe(string role) => AccessRoles.Tabs.TryGetValue(AccessRoles.Normalize(role), out var t)
         ? t.Select(LabelAba).ToArray() : Array.Empty<string>();
+
+    private static string[] ExtrasDe(AppUser u) =>
+        u.AbasExtrasList.Where(a => !AccessRoles.CanTab(u.Role, a)).Select(LabelAba).ToArray();
 
     private static string LabelAba(string key) => key switch
     {
