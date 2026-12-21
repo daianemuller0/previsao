@@ -92,6 +92,9 @@ public static class AccessRoles
     /// <summary>Claim com as abas extras do login (separadas por ';').</summary>
     public const string AbasClaim = "abas";
 
+    /// <summary>Quando as abas extras do cookie foram lidas da conta (UTC, ISO).</summary>
+    public const string AcessoLidoClaim = "acesso_lido";
+
     /// <summary>Prefixo das políticas de autorização por aba (ex.: "aba:vendido").</summary>
     public const string PoliticaAba = "aba:";
 
