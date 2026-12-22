@@ -148,6 +148,7 @@ builder.Services.AddHostedService<AtualizacaoAgendada>();
 builder.Services.AddSingleton<DataSyncService>();
 // Guia Aplicação: planilhas de aplicadores (AFM + NB) unificadas numa tabela.
 builder.Services.AddSingleton<AplicacaoService>();
+builder.Services.AddSingleton<AtrasoVendedorRepository>();   // triagem das atrasadas: aplicador × vendedor
 // Módulo Conversão: planilha de propostas (rede) + taxa USD/BRL por ano.
 builder.Services.AddSingleton<ConversaoService>();
 builder.Services.AddSingleton<CambioAnualRepository>();

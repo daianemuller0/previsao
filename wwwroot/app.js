@@ -653,13 +653,26 @@ window.appLayout = (function () {
 
     function aplicar(pref) {
         const m = ler(pref);
-        pecas().forEach(el => {
-            const k = el.getAttribute('data-pnl');
-            // Peça que não está na preferência (ex.: criada numa versão nova)
-            // fica onde o HTML a colocou, no fim da ordem gravada.
-            const i = Array.from(m.keys()).indexOf(k);
+        const chaves = Array.from(m.keys());
+        const todas = pecas();
+        const k = el => el.getAttribute('data-pnl');
+        // Peça que não está na preferência (ex.: criada numa versão nova) entra
+        // logo depois da peça que vem antes dela no HTML — e não no fim da
+        // página, onde ninguém a encontraria.
+        const ordem = todas.filter(el => chaves.includes(k(el)))
+                           .sort((a, b) => chaves.indexOf(k(a)) - chaves.indexOf(k(b)));
+        if (chaves.length) {
+            todas.forEach((el, i) => {
+                if (chaves.includes(k(el))) return;
+                let antes = -1;
+                for (let j = i - 1; j >= 0 && antes < 0; j--) antes = ordem.indexOf(todas[j]);
+                ordem.splice(antes + 1, 0, el);
+            });
+        }
+        todas.forEach(el => {
+            const i = ordem.indexOf(el);
             el.style.order = i >= 0 ? i : 999;
-            const larg = m.get(k);
+            const larg = m.get(k(el));
             if (larg) el.style.gridColumn = 'span ' + larg;
         });
     }
@@ -1158,4 +1171,38 @@ window.colResize = (function () {
             document.querySelectorAll('table[data-rsz="' + chave + '"] thead th').forEach(th => { th.style.width = th.style.minWidth = th.style.maxWidth = ''; });
         }
     };
+})();
+
+
+// ---------------------------------------------------------------------------
+// Triagem das atrasadas (guia Aplicação): arrastar cartões entre as colunas.
+// O Blazor cuida de mover (ondragstart/ondrop); aqui só o que ele não faz:
+// preencher o dataTransfer (sem isso o Firefox não começa o arraste), aceitar
+// o arraste sobre a coluna e acender a coluna de destino.
+// ---------------------------------------------------------------------------
+(function () {
+    let origem = null;   // coluna de onde o cartão saiu: não acende como destino
+    function limpar() {
+        origem = null;
+        document.body.classList.remove('tri-arrastando');
+        document.querySelectorAll('.tri-over').forEach(x => x.classList.remove('tri-over'));
+    }
+    document.addEventListener('dragstart', e => {
+        const c = e.target && e.target.closest ? e.target.closest('[data-tri-card]') : null;
+        if (!c) return;
+        try { e.dataTransfer.setData('text/plain', c.getAttribute('data-tri-card') || ''); e.dataTransfer.effectAllowed = 'move'; } catch (_) { }
+        origem = c.closest('[data-tri-zone]');
+        document.body.classList.add('tri-arrastando');
+    });
+    document.addEventListener('dragover', e => {
+        if (!document.body.classList.contains('tri-arrastando')) return;
+        const z = e.target && e.target.closest ? e.target.closest('[data-tri-zone]') : null;
+        document.querySelectorAll('[data-tri-zone].tri-over').forEach(x => { if (x !== z) x.classList.remove('tri-over'); });
+        if (!z) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        if (z !== origem) z.classList.add('tri-over');
+    });
+    document.addEventListener('drop', limpar);
+    document.addEventListener('dragend', limpar);
 })();
