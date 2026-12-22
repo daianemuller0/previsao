@@ -349,8 +349,8 @@ else if (_dados is { } d)
         {
             @* Pedido da área: as duas colunas do AFM bem à vista na proposta. *@
             <div class="afm-destaque">
-                <div class="afm-dq"><span class="afm-dq-k">Credit Check Status <small>AFM · coluna AR</small></span>@ChipCredito(p.CreditCheck)</div>
-                <div class="afm-dq afm-dq-notas"><span class="afm-dq-k">Notes <small>AFM · coluna AS</small></span><p>@(string.IsNullOrWhiteSpace(p.Notas) ? "—" : p.Notas)</p></div>
+                <div class="afm-dq"><span class="afm-dq-k">Credit Check Status <small>AFM · coluna AQ</small></span>@ChipCredito(p.CreditCheck)</div>
+                <div class="afm-dq afm-dq-notas"><span class="afm-dq-k">Notes <small>AFM · coluna AR</small></span><p>@(string.IsNullOrWhiteSpace(p.Notas) ? "—" : p.Notas)</p></div>
             </div>
         }
 
@@ -537,7 +537,7 @@ else if (_dados is { } d)
     private IEnumerable<string> Vendedores { get { PrepararOpcoes(); return _optVend; } }
     private IEnumerable<string> Aplicadores { get { PrepararOpcoes(); return _optApl; } }
     private IEnumerable<string> Statuses { get { PrepararOpcoes(); return _optSta; } }
-    // Credit Check Status (AFM · coluna AR). O NB não tem a coluna: fica em "(sem status)".
+    // Credit Check Status (AFM · coluna AQ). O NB não tem a coluna: fica em "(sem status)".
     private HashSet<string> _creditos = new(StringComparer.OrdinalIgnoreCase);
     private const string SemCredito = "(sem status)";
     private static string CreditoDe(AplicacaoService.Linha l) => string.IsNullOrWhiteSpace(l.CreditCheck) ? SemCredito : l.CreditCheck.Trim();
@@ -712,7 +712,7 @@ else if (_dados is { } d)
     }
     private static RenderFragment ChipCredito(string? v) => string.IsNullOrWhiteSpace(v)
         ? @<span class="muted">—</span>
-        : @<span class="cc-chip @CreditoCss(v)" title="Credit Check Status (AFM · coluna AR)">@v!.Trim()</span>;
+        : @<span class="cc-chip @CreditoCss(v)" title="Credit Check Status (AFM · coluna AQ)">@v!.Trim()</span>;
 
     /// <summary>Nova ordem depois de arrastar um cabeçalho (chamado pelo JS).</summary>
     [JSInvokable]
@@ -1614,7 +1614,7 @@ else if (_dados is { } d)
             {
                 <div class="tri-afm">
                     @if (l.CreditCheck != "") { <span class="tri-afm-k">Credit check</span>@ChipCredito(l.CreditCheck) }
-                    @if (l.Notas != "") { <div class="tri-notas" title="Notes (AFM · coluna AS): @l.Notas">@Icons.Svg("edit")<span>@l.Notas</span></div> }
+                    @if (l.Notas != "") { <div class="tri-notas" title="Notes (AFM · coluna AR): @l.Notas">@Icons.Svg("edit")<span>@l.Notas</span></div> }
                 </div>
             }
             <div class="tri-pess">

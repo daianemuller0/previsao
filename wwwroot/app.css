@@ -3827,13 +3827,13 @@ tr.row-vendedor:hover { background: #fdefd6; }
 .sidebar.collapsed .nav-item.nav-sub::before { display: none; }
 
 
-/* AFM · Credit Check Status (coluna AR) e Notes (coluna AS) em destaque */
+/* AFM · Credit Check Status (coluna AQ) e Notes (coluna AR) em destaque */
 .cc-chip { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; background: #eef1f5; color: var(--text-2); border: 1px solid var(--border-strong); }
 .cc-chip.cc-pos { background: var(--pos-bg); color: var(--pos); border-color: #bfe3cc; }
 .cc-chip.cc-warn { background: var(--warn-bg); color: var(--warn); border-color: #f0d9a8; }
 .cc-chip.cc-neg { background: var(--neg-bg); color: var(--neg); border-color: #f2c4bd; }
 .grid-tbl td.td-notas { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
-.grid-tbl th[data-key="AFM:AR"], .grid-tbl th[data-key="AFM:AS"] { color: var(--primary); background: #eef4fb; }
+.grid-tbl th[data-key="AFM:AQ"], .grid-tbl th[data-key="AFM:AR"] { color: var(--primary); background: #eef4fb; }
 .afm-destaque { display: grid; grid-template-columns: minmax(180px, auto) 1fr; gap: 10px; margin-bottom: 14px; }
 .afm-dq { border: 1px solid #c9dbef; background: #f5f9fd; border-radius: var(--radius-sm); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .afm-dq-k { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--primary); }

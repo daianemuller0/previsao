@@ -60,9 +60,9 @@ public sealed class AplicacaoService
         public string Referencia { get; init; } = "";
         /// <summary>BU de origem intercompany (AFM: BU_IC_FR, senão BU_RFQ_IC). Vazia = sem origem IC.</summary>
         public string BuOrigem { get; init; } = "";
-        /// <summary>AFM · Credit Check Status (coluna AR). Vazio no NB.</summary>
+        /// <summary>AFM · Credit Check Status (coluna AQ). Vazio no NB.</summary>
         public string CreditCheck { get; init; } = "";
-        /// <summary>AFM · Notes (coluna AS). Vazio no NB.</summary>
+        /// <summary>AFM · Notes (coluna AR). Vazio no NB.</summary>
         public string Notas { get; init; } = "";
         /// <summary>Proposta fechada no CRM (Closed, Closed Won, Closed Lost, Closed
         /// Abandoned…): fica fora de atrasadas e pendentes.</summary>
@@ -202,11 +202,11 @@ public sealed class AplicacaoService
         ("Designation",     new[] { "designation" },                     "AO"),
         ("Clientrefno",     new[] { "clientrefno", "client ref no", "clientref" }, "AP"),
         // Pedido da área: duas colunas importantes do AFM, em destaque na tela.
-        ("Credit Check Status", new[] { "credit check status", "creditcheckstatus", "credit check" }, "AR"),
-        ("Notes",           new[] { "notes", "note", "notas" },          "AS"),
+        ("Credit Check Status", new[] { "credit check status", "creditcheckstatus", "credit check" }, "AQ"),
+        ("Notes",           new[] { "notes", "note", "notas" },          "AR"),
     };
     /// <summary>Chaves (Coluna.Letra) das colunas do AFM mostradas em destaque.</summary>
-    public const string ColCreditCheck = "AFM:AR", ColNotes = "AFM:AS";
+    public const string ColCreditCheck = "AFM:AQ", ColNotes = "AFM:AR";
     private static readonly (string[] Titulos, string Letra) BuRfqAfm = (new[] { "bu_rfq_ic", "bu rfq ic" }, "AB");
 
     private const string ColVendedorNb = "M", ColAplicadorNb = "AD", ColValorNb = "P";
