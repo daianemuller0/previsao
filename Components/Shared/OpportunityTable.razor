@@ -40,7 +40,9 @@
             </tr>
         </thead>
         <tbody>
-            @foreach (var o in Rows)
+            @* As primeiras linhas + "Mostrar mais": com milhares de oportunidades,
+               desenhar todas travava a rolagem e cada clique. *@
+            @foreach (var o in Rows.Take(LimiteLinhas))
             {
                 var q = o.ExpectedDateValue is { } dt ? $"Q{Fmt.QuarterOf(dt.Month)} {dt.Year}" : "—";
                 @* Duplo clique, não clique simples: um toque errado na lista tirava
@@ -115,6 +117,14 @@
                         }
                     }
                 </tr>
+            }
+            @if (Rows.Count > LimiteLinhas)
+            {
+                <tr class="tbl-mais"><td colspan="@(Visiveis.Count + 1)">
+                    <span>@T($"Mostrando {LimiteLinhas:N0} de {Rows.Count:N0}", $"Showing {LimiteLinhas:N0} of {Rows.Count:N0}")</span>
+                    <button class="btn-ghost sm" @onclick="() => _limite = Math.Min(Rows.Count, LimiteLinhas + 300)">@T("Mostrar mais", "Show more")</button>
+                    <button class="btn-link" @onclick="() => _limite = Rows.Count">@T("Mostrar todas", "Show all")</button>
+                </td></tr>
             }
             @if (Rows.Count == 0)
             {
@@ -386,6 +396,18 @@
 
 @code {
     [Parameter] public List<Opportunity> Rows { get; set; } = new();
+    // Quantas linhas desenhar: começa em 150 e volta a 150 quando a lista muda (filtro novo).
+    private const int LimitePadrao = 150;
+    private int _limite = LimitePadrao;
+    private List<Opportunity>? _rowsDoLimite;
+    private int LimiteLinhas
+    {
+        get
+        {
+            if (!ReferenceEquals(_rowsDoLimite, Rows)) { _rowsDoLimite = Rows; _limite = LimitePadrao; }
+            return _limite;
+        }
+    }
     /// <summary>Textos da tabela (cabeçalhos, botões, vazio) em inglês; os dados continuam como estão.</summary>
     [Parameter] public bool Ingles { get; set; }
     private string T(string pt, string en) => Ingles ? en : pt;

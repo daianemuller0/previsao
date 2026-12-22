@@ -646,21 +646,37 @@ window.appLayout = (function () {
         const m = new Map();
         (pref || '').split('|').filter(Boolean).forEach(par => {
             const [k, l] = par.split(':');
-            if (k) m.set(k, Math.max(3, Math.min(12, parseInt(l, 10) || 12)));
+            // largura 0 = gráfico oculto (Personalizar › olho)
+            if (k) m.set(k, l === '0' ? 0 : Math.max(3, Math.min(12, parseInt(l, 10) || 12)));
         });
         return m;
     }
 
     function aplicar(pref) {
         const m = ler(pref);
-        pecas().forEach(el => {
-            const k = el.getAttribute('data-pnl');
-            // Peça que não está na preferência (ex.: criada numa versão nova)
-            // fica onde o HTML a colocou, no fim da ordem gravada.
-            const i = Array.from(m.keys()).indexOf(k);
+        const chaves = Array.from(m.keys());
+        const todas = pecas();
+        const k = el => el.getAttribute('data-pnl');
+        // Peça que não está na preferência (ex.: criada numa versão nova) entra
+        // logo depois da peça que vem antes dela no HTML — e não no fim da
+        // página, onde ninguém a encontraria.
+        const ordem = todas.filter(el => chaves.includes(k(el)))
+                           .sort((a, b) => chaves.indexOf(k(a)) - chaves.indexOf(k(b)));
+        if (chaves.length) {
+            todas.forEach((el, i) => {
+                if (chaves.includes(k(el))) return;
+                let antes = -1;
+                for (let j = i - 1; j >= 0 && antes < 0; j--) antes = ordem.indexOf(todas[j]);
+                ordem.splice(antes + 1, 0, el);
+            });
+        }
+        todas.forEach(el => {
+            const i = ordem.indexOf(el);
             el.style.order = i >= 0 ? i : 999;
-            const larg = m.get(k);
-            if (larg) el.style.gridColumn = 'span ' + larg;
+            const larg = m.get(k(el));
+            el.style.gridColumn = larg ? 'span ' + larg : '';
+            el.style.display = larg === 0 ? 'none' : '';
+            if (larg === 0) el.setAttribute('data-pz-oculto', '1'); else el.removeAttribute('data-pz-oculto');
         });
     }
 
@@ -670,6 +686,7 @@ window.appLayout = (function () {
             .slice()
             .sort((a, b) => (parseInt(a.style.order || 999, 10)) - (parseInt(b.style.order || 999, 10)))
             .map(el => {
+                if (el.hasAttribute('data-pz-oculto')) return el.getAttribute('data-pnl') + ':0';
                 const span = (el.style.gridColumn || '').match(/span\s+(\d+)/);
                 const cls = el.classList.contains('c6') ? 6 : 12;
                 return el.getAttribute('data-pnl') + ':' + (span ? span[1] : cls);
@@ -761,7 +778,142 @@ window.appLayout = (function () {
         });
     }
 
-    return { ligar, aplicar, organizar };
+    // ---- Personalizar: painel lateral com a lista dos gráficos -------------
+    // Mudar a ordem (arrastar ou setas), a largura (meia/inteira) e ocultar.
+    // Cada mudança vale na hora e é gravada para o usuário (SaveLayout). O
+    // painel é montado aqui, fora do DOM do Blazor.
+    function rotulo(el) {
+        const fixos = { kpis: 'Indicadores (KPIs)', hero: 'Destaque', insights: 'Insights', atencao: 'Atenção executiva',
+                        funil: 'Funil de vendas por etapa', 'funil-indicadas': 'Funil das indicadas', top10: 'Top 10 oportunidades',
+                        'tabela-oportunidades': 'Tabela de oportunidades' };
+        if (fixos[el.getAttribute('data-pnl')]) return fixos[el.getAttribute('data-pnl')];
+        const t = el.querySelector('.xsec-t, .st-title, .panel-title, .xcard-title, .fb-sum-k, .kpi-label');
+        let txt = '';
+        if (t) {
+            for (const n of t.childNodes) {
+                if (n.nodeType === 3) txt += n.textContent;
+                else if (n.nodeType === 1 && !n.matches('.hint, .xsec-s, .st-sub, svg, button')) txt += n.textContent;
+            }
+        }
+        txt = txt.replace(/\s+/g, ' ').trim();
+        if (txt) return txt;
+        const k = el.getAttribute('data-pnl') || '';
+        const nomes = { kpis: 'Indicadores (KPIs)', hero: 'Destaque', insights: 'Insights', atencao: 'Atenção executiva' };
+        return nomes[k] || k.replace(/[-_]/g, ' ').replace(/^./, c => c.toUpperCase());
+    }
+    function ehSecao(el) { return el.matches('.xsec, .section-head'); }
+    function largura(el) {
+        const span = (el.style.gridColumn || '').match(/span\s+(\d+)/);
+        return span ? parseInt(span[1], 10) : (el.classList.contains('c6') ? 6 : 12);
+    }
+    function ordenadas() {
+        return pecas().slice().sort((a, b) => (parseInt(a.style.order || 999, 10)) - (parseInt(b.style.order || 999, 10)));
+    }
+
+    let gaveta = null;
+    function fechar() { if (gaveta) { gaveta.remove(); gaveta = null; } }
+
+    function personalizar(dotref) {
+        ref = dotref || ref;
+        fechar();
+        if (!board()) return;
+        // Garante uma ordem numérica estável antes de mexer.
+        ordenadas().forEach((el, i) => { el.style.order = i; });
+
+        gaveta = document.createElement('div');
+        gaveta.className = 'pz-wrap';
+        gaveta.innerHTML =
+            '<div class="pz-fundo"></div>' +
+            '<aside class="pz" role="dialog" aria-label="Personalizar a página">' +
+            '  <header class="pz-h"><div><b>Personalizar a página</b><small>Mude a ordem, a largura e o que aparece. Só muda para você.</small></div>' +
+            '  <button class="pz-x" title="Fechar" aria-label="Fechar">✕</button></header>' +
+            '  <div class="pz-dica"><span>⠿</span> Arraste pela alça ou use as setas · <b>½</b> meia largura · <b>▭</b> inteira · 👁 mostrar/ocultar</div>' +
+            '  <ol class="pz-lista"></ol>' +
+            '  <footer class="pz-f"><button class="btn-ghost pz-reset">Restaurar padrão</button><button class="btn-primary pz-ok">Concluir</button></footer>' +
+            '</aside>';
+        document.body.appendChild(gaveta);
+        const lista = gaveta.querySelector('.pz-lista');
+
+        function mudou() { gravar(); desenhar(); }
+        function mover(el, delta) {
+            const o = ordenadas(); const i = o.indexOf(el); const j = i + delta;
+            if (j < 0 || j >= o.length) return;
+            o.splice(i, 1); o.splice(j, 0, el);
+            o.forEach((x, n) => { x.style.order = n; });
+            el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            mudou();
+        }
+        let arrastado = null;
+
+        function desenhar() {
+            lista.innerHTML = '';
+            const o = ordenadas();
+            o.forEach((el, i) => {
+                const oculto = el.hasAttribute('data-pz-oculto');
+                const sec = ehSecao(el);
+                const temLarg = el.classList.contains('c6') || el.classList.contains('c12');
+                const li = document.createElement('li');
+                li.className = 'pz-item' + (sec ? ' pz-sec' : '') + (oculto ? ' pz-off' : '');
+                li.draggable = true;
+                li.innerHTML =
+                    '<span class="pz-grip" title="Arraste para mudar a ordem">⠿</span>' +
+                    '<span class="pz-nome"></span>' +
+                    (temLarg ? '<span class="pz-larg"><button data-l="6" title="Meia largura">½</button><button data-l="12" title="Largura inteira">▭</button></span>' : '') +
+                    '<button class="pz-b pz-up" title="Subir">▲</button><button class="pz-b pz-down" title="Descer">▼</button>' +
+                    '<button class="pz-b pz-olho" title="' + (oculto ? 'Mostrar' : 'Ocultar') + '">' + (oculto ? '🙈' : '👁') + '</button>';
+                li.querySelector('.pz-nome').textContent = (sec ? 'Seção · ' : '') + rotulo(el);
+                if (temLarg) li.querySelector('.pz-larg [data-l="' + (largura(el) <= 6 ? 6 : 12) + '"]').classList.add('on');
+                li.querySelector('.pz-up').disabled = i === 0;
+                li.querySelector('.pz-down').disabled = i === o.length - 1;
+                li.querySelector('.pz-up').onclick = () => mover(el, -1);
+                li.querySelector('.pz-down').onclick = () => mover(el, 1);
+                li.querySelector('.pz-olho').onclick = () => {
+                    const agora = !el.hasAttribute('data-pz-oculto');
+                    if (agora) el.setAttribute('data-pz-oculto', '1'); else el.removeAttribute('data-pz-oculto');
+                    el.style.display = agora ? 'none' : '';
+                    mudou();
+                };
+                li.querySelectorAll('.pz-larg button').forEach(b => b.onclick = () => {
+                    el.style.gridColumn = 'span ' + b.getAttribute('data-l');
+                    mudou();
+                });
+                li.addEventListener('mouseenter', () => el.classList.add('pz-alvo'));
+                li.addEventListener('mouseleave', () => el.classList.remove('pz-alvo'));
+                li.addEventListener('dragstart', e => { arrastado = el; li.classList.add('pz-drag'); try { e.dataTransfer.setData('text/plain', ''); e.dataTransfer.effectAllowed = 'move'; } catch (_) { } });
+                li.addEventListener('dragend', () => { if (arrastado) gravar(); arrastado = null; desenhar(); });
+                li.addEventListener('dragover', e => {
+                    if (!arrastado || arrastado === el) return;
+                    e.preventDefault();
+                    const r = li.getBoundingClientRect();
+                    const depois = (e.clientY - r.top) > r.height / 2;
+                    const o2 = ordenadas(); o2.splice(o2.indexOf(arrastado), 1);
+                    let j = o2.indexOf(el); if (depois) j++;
+                    o2.splice(j, 0, arrastado);
+                    o2.forEach((x, n) => { x.style.order = n; });
+                    lista.querySelectorAll('.pz-item').forEach(x => x.classList.remove('pz-antes', 'pz-depois'));
+                    li.classList.add(depois ? 'pz-depois' : 'pz-antes');
+                });
+                li.addEventListener('drop', e => { e.preventDefault(); });
+                lista.appendChild(li);
+            });
+        }
+        desenhar();
+
+        gaveta.querySelector('.pz-fundo').onclick = fechar;
+        gaveta.querySelector('.pz-x').onclick = fechar;
+        gaveta.querySelector('.pz-ok').onclick = fechar;
+        gaveta.querySelector('.pz-reset').onclick = () => {
+            if (!confirm('Voltar a página para a disposição original?')) return;
+            pecas().forEach(el => { el.style.order = ''; el.style.gridColumn = ''; el.style.display = ''; el.removeAttribute('data-pz-oculto'); });
+            aplicar('');
+            if (ref) ref.invokeMethodAsync('SaveLayout', '');
+            ordenadas().forEach((el, i) => { el.style.order = i; });
+            desenhar();
+        };
+        document.addEventListener('keydown', function esc(e) { if (e.key === 'Escape') { fechar(); document.removeEventListener('keydown', esc); } });
+    }
+
+    return { ligar, aplicar, organizar, personalizar };
 })();
 
 // ---------------------------------------------------------------------------
@@ -1102,6 +1254,8 @@ window.colResize = (function () {
     const gravar = (chave, obj) => { try { localStorage.setItem('colw:' + chave, JSON.stringify(obj)); } catch { } };
     const idCol = (th) => th.getAttribute('data-key') || th.getAttribute('data-rk') || '';
     const fixar = (th, px) => { th.style.width = px + 'px'; th.style.minWidth = px + 'px'; th.style.maxWidth = px + 'px'; };
+    // "Automática" = a largura mínima estimada pelo servidor (data-minw), quando houver.
+    const auto = (th) => { th.style.width = th.style.maxWidth = ''; th.style.minWidth = th.getAttribute('data-minw') ? th.getAttribute('data-minw') + 'px' : ''; };
     let ativo = null;
 
     document.addEventListener('mousedown', (e) => {
@@ -1138,7 +1292,7 @@ window.colResize = (function () {
         if (!h) return;
         // duplo clique no puxador: volta a coluna à largura automática
         const th = h.closest('th'), tabela = h.closest('table');
-        th.style.width = th.style.minWidth = th.style.maxWidth = '';
+        auto(th);
         const chave = tabela && tabela.getAttribute('data-rsz');
         if (chave) { const m = ler(chave); delete m[idCol(th)]; gravar(chave, m); }
         e.stopPropagation();
@@ -1149,13 +1303,50 @@ window.colResize = (function () {
         apply: function () {
             document.querySelectorAll('table[data-rsz]').forEach(t => {
                 const m = ler(t.getAttribute('data-rsz'));
-                t.querySelectorAll('thead th').forEach(th => { const px = m[idCol(th)]; if (px) fixar(th, px); });
+                t.querySelectorAll('thead th').forEach(th => { const px = m[idCol(th)]; if (px) fixar(th, px); else if (!th.style.width) auto(th); });
             });
         },
         /** Esquece as larguras de uma chave (todas as colunas voltam ao automático). */
         reset: function (chave) {
             try { localStorage.removeItem('colw:' + chave); } catch { }
-            document.querySelectorAll('table[data-rsz="' + chave + '"] thead th').forEach(th => { th.style.width = th.style.minWidth = th.style.maxWidth = ''; });
+            document.querySelectorAll('table[data-rsz="' + chave + '"] thead th').forEach(auto);
         }
     };
 })();
+
+
+// ---------------------------------------------------------------------------
+// Triagem das atrasadas (guia Aplicação): arrastar cartões entre as colunas.
+// O Blazor cuida de mover (ondragstart/ondrop); aqui só o que ele não faz:
+// preencher o dataTransfer (sem isso o Firefox não começa o arraste), aceitar
+// o arraste sobre a coluna e acender a coluna de destino.
+// ---------------------------------------------------------------------------
+(function () {
+    let origem = null;   // coluna de onde o cartão saiu: não acende como destino
+    function limpar() {
+        origem = null;
+        document.body.classList.remove('tri-arrastando');
+        document.querySelectorAll('.tri-ghost').forEach(x => x.classList.remove('tri-ghost'));
+        document.querySelectorAll('.tri-over').forEach(x => x.classList.remove('tri-over'));
+    }
+    document.addEventListener('dragstart', e => {
+        const c = e.target && e.target.closest ? e.target.closest('[data-tri-card]') : null;
+        if (!c) return;
+        try { e.dataTransfer.setData('text/plain', c.getAttribute('data-tri-card') || ''); e.dataTransfer.effectAllowed = 'move'; } catch (_) { }
+        origem = c.closest('[data-tri-zone]');
+        c.classList.add('tri-ghost');
+        document.body.classList.add('tri-arrastando');
+    });
+    document.addEventListener('dragover', e => {
+        if (!document.body.classList.contains('tri-arrastando')) return;
+        const z = e.target && e.target.closest ? e.target.closest('[data-tri-zone]') : null;
+        document.querySelectorAll('[data-tri-zone].tri-over').forEach(x => { if (x !== z) x.classList.remove('tri-over'); });
+        if (!z) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        if (z !== origem) z.classList.add('tri-over');
+    });
+    document.addEventListener('drop', limpar);
+    document.addEventListener('dragend', limpar);
+})();
+

@@ -1,10 +1,13 @@
 @page "/aplicacao"
+@page "/aplicacao/{Secao}"
 @attribute [Authorize(Roles = "admin,gestor_afm")]
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inject AplicacaoService Aplic
+@inject AtrasoVendedorRepository Triagem
 @inject ChartPrefsRepository ChartPrefs
 @inject ColumnPrefsRepository ColPrefs
 @inject IJSRuntime JS
+@inject NavigationManager Nav
 @implements IDisposable
 
 <div class="breadcrumbs"><span>Comercial</span><span class="sep">/</span><span class="strong" style="color:var(--text-2)">Aplicação</span></div>
@@ -23,14 +26,10 @@
         {
             <button class="btn-ghost" title="Exportar a tabela (com os filtros da tela) para Excel" disabled="@(_dados is null || Linhas.Count == 0)" @onclick="Exportar">@Icons.Svg("download")Exportar Excel</button>
         }
-        else
+        else if (_aba == "desempenho")
         {
-            @* Montar a página: arrastar os painéis e escolher a largura (duplo clique). *@
-            <button class="btn-ghost @(_organizando ? "active" : "")" title="Arrastar os painéis para montar a página do seu jeito · duplo clique num painel alterna a largura" @onclick="AlternarOrganizar">@Icons.Svg("layers")@(_organizando ? "Concluir" : "Organizar")</button>
-            @if (_organizando)
-            {
-                <button class="btn-ghost" title="Voltar à disposição original dos painéis" @onclick="RestaurarLayout">@Icons.Svg("history")Restaurar padrão</button>
-            }
+            @* Personalizar: painel lateral para mudar a ordem, a largura e ocultar gráficos (por usuário). *@
+            <button class="btn-ghost" title="Mudar a ordem, a largura e o que aparece nesta página · só para você" @onclick="Personalizar">@Icons.Svg("layers")Personalizar</button>
         }
     </div>
 </div>
@@ -38,6 +37,7 @@
 <div class="tabs">
     <button class="tab @(_aba == "dados" ? "active" : "")" @onclick='() => TrocarAba("dados")'>Tabela de dados @if (_dados is not null) { <span class="tab-badge">@_dados.Linhas.Count</span> }</button>
     <button class="tab @(_aba == "desempenho" ? "active" : "")" @onclick='() => TrocarAba("desempenho")'>Desempenho</button>
+    <button class="tab @(_aba == "controle" ? "active" : "")" @onclick='() => TrocarAba("controle")'>Controle @if (_dados is not null) { var nAtr = Linhas.Count(Atrasada); if (nAtr > 0) { <span class="tab-badge">@nAtr</span> } }</button>
 </div>
 
 @if (_lendo && _dados is null)
@@ -79,7 +79,8 @@ else if (_dados is { } d)
     }
 
     <div class="filterbar filterbar-sticky">
-        <div class="flt"><span class="flt-label">Buscar</span><input class="flt-search" placeholder="qualquer coluna…" @bind="_busca" @bind:event="oninput" /></div>
+        @* Busca com espera (300 ms sem digitar): a página não é refeita a cada letra. *@
+        <BuscaAdiada Value="@_busca" Geracao="_limpezas" OnBuscar="t => _busca = t" />
         @if (_setorFixo == "")
         {
             <div class="flt"><span class="flt-label">Origem</span>
@@ -89,6 +90,7 @@ else if (_dados is { } d)
         <MultiFilter Label="Aplicador" AllText="Todos" Options="Aplicadores" Selected="_aplicadores" OnChanged="StateHasChanged" />
         <MultiFilter Label="Vendedor" AllText="Todos" Options="Vendedores" Selected="_vendedores" OnChanged="StateHasChanged" />
         <MultiFilter Label="Status" AllText="Todos" Options="Statuses" Selected="_status" OnChanged="StateHasChanged" />
+        <MultiFilter Label="Credit check" AllText="Todos" Options="Creditos" Selected="_creditos" OnChanged="StateHasChanged" />
         <label class="flt-toggle @(_soAtrasadas ? "on" : "")" title="Só as propostas atrasadas: sem data de envio (Actual em branco), prazo do cliente (Due) já passado e não fechadas no CRM"><input type="checkbox" @bind="_soAtrasadas" />@Icons.Svg("alert")<span>Atrasadas</span></label>
         <label class="flt-toggle @(_soPendentes ? "on" : "")" title="Só as propostas pendentes de envio (Actual em branco) e não fechadas no CRM"><input type="checkbox" @bind="_soPendentes" />@Icons.Svg("clock")<span>Pendentes</span></label>
         <label class="flt-toggle @(_soIc ? "on" : "")" title="Só as propostas com origem intercompany: BU de origem preenchida (AFM, BU_IC_FR ou BU_RFQ_IC)"><input type="checkbox" @bind="_soIc" />@Icons.Svg("layers")<span>Origem IC</span></label>
@@ -111,7 +113,7 @@ else if (_dados is { } d)
                 <div class="fb-sum"><span class="fb-sum-k">Valor TOTAL</span><span class="fb-sum-v pos">@Fmt.Brl(Linhas.Sum(l => l.ValorBrl))</span></div>
             }
         </div>
-        @if (_busca != "" || _origem != "" || _vendedores.Count > 0 || _aplicadores.Count > 0 || _status.Count > 0 || _soAtrasadas || _soPendentes || _soIc || _semRevisoes || _ano != "" || _meses.Count > 0 || _de is not null || _ate is not null)
+        @if (_busca != "" || _origem != "" || _vendedores.Count > 0 || _aplicadores.Count > 0 || _status.Count > 0 || _creditos.Count > 0 || _soAtrasadas || _soPendentes || _soIc || _semRevisoes || _ano != "" || _meses.Count > 0 || _de is not null || _ate is not null)
         {
             <button class="btn-link" @onclick="Limpar">@Icons.Svg("x")Limpar filtros</button>
         }
@@ -121,6 +123,19 @@ else if (_dados is { } d)
     {
         @Tabela("dados", d, Linhas, "70vh")
     }
+    else if (_aba == "controle")
+    {
+        @* Controle das atrasadas: o quadro completo (cartões, motivo, filtros por pessoa).
+           A mesma marcação do Desempenho — mover aqui muda lá, e vice-versa. *@
+        var hojeC = DateTime.Today;
+        var atrasC = Linhas.Where(Atrasada).Select(l => (L: l, Dias: (hojeC - l.Due!.Value).Days)).OrderByDescending(x => x.Dias).ToList();
+        <div class="panel">
+            <div class="panel-head">
+                <div class="panel-title">Controle das propostas atrasadas <span class="hint">de quem é o atraso: aplicador ou vendedor · @atrasC.Count atrasada(s) · os filtros acima valem aqui também</span></div>
+            </div>
+            @RenderTriagem(atrasC)
+        </div>
+    }
     else
     {
         var rows = Linhas;
@@ -128,6 +143,8 @@ else if (_dados is { } d)
         var atrasadas = rows.Where(Atrasada)
                             .Select(l => (L: l, Dias: (hoje - l.Due!.Value).Days))
                             .OrderByDescending(x => x.Dias).ToList();
+        var atrasVend = atrasadas.Where(x => DoVendedor(x.L)).ToList();
+        var atrasAplic = atrasadas.Where(x => !DoVendedor(x.L)).ToList();
         var pendentes = rows.Where(Pendente)
                             .OrderBy(l => Traco(l.Aplicador), StringComparer.CurrentCultureIgnoreCase)
                             .ThenBy(l => l.Due ?? DateTime.MaxValue).ToList();
@@ -149,21 +166,52 @@ else if (_dados is { } d)
                 </div>
             </div>
 
+            @* Triagem simples: arrastar a linha entre as duas listas. O quadro completo fica na sub-aba Controle. *@
+            <div class="c12" data-pnl="triagem">
+                <div class="panel">
+                    <div class="panel-head">
+                        <div class="panel-title">Atraso do aplicador × atraso do vendedor <span class="hint">arraste a linha para a outra lista · @atrasadas.Count atrasada(s)</span></div>
+                        <button class="btn-ghost sm" title="Abrir o controle completo (motivo, filtros, busca)" @onclick='() => TrocarAba("controle")'><span>Abrir no Controle</span>@Icons.Svg("arrow-right")</button>
+                        <TelaCheia />
+                    </div>
+                    @RenderTriagemLista(atrasadas)
+                </div>
+            </div>
+
             <div class="c12" data-pnl="atrasadas">
                 <div class="panel">
                     <div class="panel-head">
-                        <div class="panel-title">Propostas atrasadas <span class="hint">sem data de envio (Actual), prazo do cliente (Due) já passado e não fechadas no CRM · @atrasadas.Count</span></div>
-                        <button class="btn-ghost sm" title="Exportar as atrasadas para Excel" disabled="@(atrasadas.Count == 0)" @onclick='() => ExportarLista(atrasadas.Select(x => x.L).ToList(), "propostas_atrasadas", "Dias de atraso", l => (hoje - l.Due!.Value).Days.ToString())'>@Icons.Svg("download")Exportar Excel</button>
+                        <div class="panel-title">Propostas atrasadas · aplicador <span class="hint">sem data de envio (Actual), prazo do cliente (Due) já passado e não fechadas no CRM · @atrasAplic.Count@(atrasVend.Count > 0 ? $" · {atrasVend.Count} na conta do vendedor (fora desta lista)" : "")</span></div>
+                        <button class="btn-ghost sm" title="Exportar as atrasadas do aplicador para Excel" disabled="@(atrasAplic.Count == 0)" @onclick='() => ExportarLista(atrasAplic.Select(x => x.L).ToList(), "propostas_atrasadas_aplicador", "Dias de atraso", l => (hoje - l.Due!.Value).Days.ToString())'>@Icons.Svg("download")Exportar Excel</button>
                         <TelaCheia />
                     </div>
-                    @if (atrasadas.Count == 0)
+                    @if (atrasAplic.Count == 0)
                     {
-                        <div class="empty">Nenhuma proposta atrasada no recorte.</div>
+                        <div class="empty">Nenhuma proposta atrasada do aplicador no recorte.</div>
                     }
                     else
                     {
                         @* As mesmas colunas da Tabela de dados, com os dias de atraso na frente. *@
-                        @Tabela("atrasadas", d, atrasadas.Select(x => x.L).ToList(), "480px", "Dias de atraso", l => (hoje - l.Due!.Value).Days.ToString(), "row-perdida")
+                        @Tabela("atrasadas", d, atrasAplic.Select(x => x.L).ToList(), "480px", "Dias de atraso", l => (hoje - l.Due!.Value).Days.ToString(), "row-perdida")
+                    }
+                </div>
+            </div>
+
+            <div class="c12" data-pnl="atrasadas-vendedor">
+                <div class="panel">
+                    <div class="panel-head">
+                        <div class="panel-title">Propostas atrasadas · vendedor <span class="hint">as que foram arrastadas para Atraso do vendedor · @atrasVend.Count</span></div>
+                        <button class="btn-ghost sm" title="Exportar as atrasadas do vendedor para Excel" disabled="@(atrasVend.Count == 0)"
+                                @onclick='() => ExportarLista(atrasVend.Select(x => x.L).ToList(), "propostas_atrasadas_vendedor", "Dias de atraso", l => (hoje - l.Due!.Value).Days.ToString(), ColunasMarca)'>@Icons.Svg("download")Exportar Excel</button>
+                        <TelaCheia />
+                    </div>
+                    @if (atrasVend.Count == 0)
+                    {
+                        <div class="empty">Nenhuma proposta na conta do vendedor. Arraste na lista acima ou use a sub-aba Controle.</div>
+                    }
+                    else
+                    {
+                        @Tabela("atrasvend", d, atrasVend.Select(x => x.L).ToList(), "480px", "Dias de atraso", l => (hoje - l.Due!.Value).Days.ToString(), "row-vendedor")
                     }
                 </div>
             </div>
@@ -291,12 +339,20 @@ else if (_dados is { } d)
             <div class="fact"><div class="fact-label">Situação</div><div class="fact-value">
                 @if (p.Fechada) { <text>Fechada no CRM · @p.Estagio</text> }
                 else if (p.Actual is { } env) { <text>Enviada em @env.ToString("dd/MM/yyyy")</text> }
-                else if (Atrasada(p)) { <span style="color:var(--neg)">Atrasada · @((hojeD - p.Due!.Value).Days) dia(s)</span> }
+                else if (Atrasada(p)) { <span style="color:var(--neg)">Atrasada · @((hojeD - p.Due!.Value).Days) dia(s) · @(MarcaDe(p) is { } mk ? "atraso do vendedor" + (mk.Motivo != "" ? $" ({mk.Motivo})" : "") : "atraso do aplicador")</span> }
                 else { <text>Pendente de envio</text> }
             </div></div>
             <div class="fact"><div class="fact-label">Prazo do cliente (Due)</div><div class="fact-value">@(p.Due is { } due ? due.ToString("dd/MM/yyyy") : "—")</div></div>
             <div class="fact"><div class="fact-label">GM</div><div class="fact-value">@(p.Gm is { } gm ? Fmt.Pct(gm, 1) : "—")</div></div>
         </div>
+        @if (p.Origem == "AFM")
+        {
+            @* Pedido da área: as duas colunas do AFM bem à vista na proposta. *@
+            <div class="afm-destaque">
+                <div class="afm-dq"><span class="afm-dq-k">Credit Check Status <small>AFM · coluna AQ</small></span>@ChipCredito(p.CreditCheck)</div>
+                <div class="afm-dq afm-dq-notas"><span class="afm-dq-k">Notes <small>AFM · coluna AR</small></span><p>@(string.IsNullOrWhiteSpace(p.Notas) ? "—" : p.Notas)</p></div>
+            </div>
+        }
 
         @* Todas as colunas da tabela, na ordem escolhida pelo usuário, com o título do AFM. *@
         <dl>
@@ -324,6 +380,7 @@ else if (_dados is { } d)
     private string _mapaMetrica = "qtd";
 
     private string _busca = "";
+    private int _limpezas;   // sobe a cada "Limpar filtros": a busca com espera descarta o que estava pendente
     private string _origem = "";
     private HashSet<string> _vendedores = new(StringComparer.OrdinalIgnoreCase);
     private HashSet<string> _aplicadores = new(StringComparer.OrdinalIgnoreCase);
@@ -378,6 +435,7 @@ else if (_dados is { } d)
             var user = (await AuthState).User;
             _login = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? user.Identity?.Name ?? "";
             _setorFixo = AccessScope.Resolve(user).Setor;
+            _nome = user.Identity?.Name ?? _login;
         }
         await Carregar(false);
     }
@@ -388,11 +446,30 @@ else if (_dados is { } d)
     {
         if (_lendo) return;
         _lendo = true;
-        try { _dados = await Task.Run(() => Aplic.Carregar(force)); }
+        try
+        {
+            _dados = await Task.Run(() => Aplic.Carregar(force));
+            _marcas = await Task.Run(() => Triagem.Todas());
+        }
         finally { _lendo = false; }
     }
 
-    private void TrocarAba(string aba) { _aba = aba; }
+    // A sub-guia Controle tem endereço próprio (/aplicacao/controle), para
+    // aparecer no menu lateral debaixo de Aplicação. Mesma página, mesmos dados.
+    [Parameter] public string? Secao { get; set; }
+    protected override void OnParametersSet()
+    {
+        if (string.Equals(Secao, "controle", StringComparison.OrdinalIgnoreCase)) _aba = "controle";
+        else if (_aba == "controle") _aba = "desempenho";
+    }
+
+    private void TrocarAba(string aba)
+    {
+        var noControle = string.Equals(Secao, "controle", StringComparison.OrdinalIgnoreCase);
+        if (aba == "controle") { if (!noControle) Nav.NavigateTo("/aplicacao/controle"); _aba = aba; return; }
+        _aba = aba;
+        if (noControle) Nav.NavigateTo("/aplicacao");
+    }
 
     // ---- painel montável (mesmo mecanismo da Visão Executiva) ---------------
     private DotNetObjectReference<Aplicacao>? _ref;
@@ -418,6 +495,11 @@ else if (_dados is { } d)
     [JSInvokable] public Task ApplyCrossFilter(string dim, string val) => Task.CompletedTask;
     [JSInvokable] public Task ClearAllFilters() => Task.CompletedTask;
 
+    private async Task Personalizar()
+    {
+        try { await JS.InvokeVoidAsync("appLayout.personalizar", _ref); } catch { }
+    }
+
     private async Task AlternarOrganizar()
     {
         _organizando = !_organizando;
@@ -433,13 +515,36 @@ else if (_dados is { } d)
     public void Dispose() => _ref?.Dispose();
 
     // ---- filtros --------------------------------------------------------------
-    private IEnumerable<string> Vendedores => Nomes(l => l.Vendedor);
-    private IEnumerable<string> Aplicadores => Nomes(l => l.Aplicador);
-    private IEnumerable<string> Statuses => (_dados?.Linhas ?? new()).Where(l => _setorFixo == "" || l.Origem == _setorFixo).Select(StatusDe)
-        .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s == SemStatus).ThenBy(s => s, StringComparer.CurrentCultureIgnoreCase);
-    private IEnumerable<string> Nomes(Func<AplicacaoService.Linha, string> pega) =>
-        (_dados?.Linhas ?? new()).Select(pega).Where(s => !string.IsNullOrWhiteSpace(s))
-            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s, StringComparer.CurrentCultureIgnoreCase);
+    // Opções dos filtros: calculadas UMA vez por leitura das planilhas. Antes eram
+    // refeitas sobre a base inteira a cada desenho da página (e mais de uma vez
+    // por filtro), o que pesava em todo clique.
+    private AplicacaoService.Dados? _opcoesDe;
+    private List<string> _optVend = new(), _optApl = new(), _optSta = new(), _optCred = new();
+    private List<int> _optAnos = new();
+    private void PrepararOpcoes()
+    {
+        if (ReferenceEquals(_opcoesDe, _dados)) return;
+        _opcoesDe = _dados;
+        var linhas = _dados?.Linhas ?? new();
+        _optVend = Nomes(linhas, l => l.Vendedor);
+        _optApl = Nomes(linhas, l => l.Aplicador);
+        _optSta = linhas.Where(l => _setorFixo == "" || l.Origem == _setorFixo).Select(StatusDe)
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s == SemStatus).ThenBy(s => s, StringComparer.CurrentCultureIgnoreCase).ToList();
+        _optCred = linhas.Where(l => l.Origem == "AFM").Select(CreditoDe).Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(s => s == SemCredito).ThenBy(s => s, StringComparer.CurrentCultureIgnoreCase).ToList();
+        _optAnos = linhas.Select(DataPeriodo).Where(x => x is not null).Select(x => x!.Value.Year).Distinct().OrderByDescending(a => a).ToList();
+    }
+    private IEnumerable<string> Vendedores { get { PrepararOpcoes(); return _optVend; } }
+    private IEnumerable<string> Aplicadores { get { PrepararOpcoes(); return _optApl; } }
+    private IEnumerable<string> Statuses { get { PrepararOpcoes(); return _optSta; } }
+    // Credit Check Status (AFM · coluna AQ). O NB não tem a coluna: fica em "(sem status)".
+    private HashSet<string> _creditos = new(StringComparer.OrdinalIgnoreCase);
+    private const string SemCredito = "(sem status)";
+    private static string CreditoDe(AplicacaoService.Linha l) => string.IsNullOrWhiteSpace(l.CreditCheck) ? SemCredito : l.CreditCheck.Trim();
+    private IEnumerable<string> Creditos { get { PrepararOpcoes(); return _optCred; } }
+    private static List<string> Nomes(List<AplicacaoService.Linha> linhas, Func<AplicacaoService.Linha, string> pega) =>
+        linhas.Select(pega).Where(s => !string.IsNullOrWhiteSpace(s))
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s, StringComparer.CurrentCultureIgnoreCase).ToList();
 
     // Data que conta no período: a de envio (Actual). Proposta ainda não enviada
     // não tem Actual — nela vale o prazo do cliente (Due), senão as pendentes e
@@ -447,20 +552,44 @@ else if (_dados is { } d)
     private static DateTime? DataPeriodo(AplicacaoService.Linha l) => l.Actual ?? l.Due;
 
     // Anos que aparecem na data do período, mais recente primeiro.
-    private IEnumerable<int> Anos =>
-        (_dados?.Linhas ?? new()).Select(DataPeriodo).Where(x => x is not null).Select(x => x!.Value.Year).Distinct().OrderByDescending(a => a);
+    private IEnumerable<int> Anos { get { PrepararOpcoes(); return _optAnos; } }
+
+    // O recorte é usado em vários pontos da página (contagens, abas, painéis).
+    // Calculado uma vez por combinação de filtros; antes era refeito a cada uso,
+    // várias vezes por desenho — inclusive a busca em todas as colunas.
+    private List<AplicacaoService.Linha>? _linhasCache;
+    private AplicacaoService.Dados? _linhasDe;
+    private string _linhasChave = "";
+    private string ChaveFiltros() => string.Join("\u0001", _setorFixo, _origem, _soAtrasadas, _soPendentes, _soIc, _semRevisoes,
+        _ano, _de?.ToString("yyyyMMdd") ?? "", _ate?.ToString("yyyyMMdd") ?? "", _busca, DateTime.Today.ToString("yyyyMMdd"),
+        string.Join("\u0002", _vendedores.OrderBy(x => x)), string.Join("\u0002", _aplicadores.OrderBy(x => x)),
+        string.Join("\u0002", _status.OrderBy(x => x)), string.Join("\u0002", _meses.OrderBy(x => x)),
+        string.Join("\u0002", _creditos.OrderBy(x => x)));
 
     private List<AplicacaoService.Linha> Linhas
     {
         get
         {
             if (_dados is null) return new();
-            IEnumerable<AplicacaoService.Linha> q = _dados.Linhas;
+            var chave = ChaveFiltros();
+            if (_linhasCache is not null && ReferenceEquals(_linhasDe, _dados) && chave == _linhasChave) return _linhasCache;
+            _linhasCache = CalcularLinhas(_dados);
+            _linhasDe = _dados;
+            _linhasChave = chave;
+            return _linhasCache;
+        }
+    }
+
+    private List<AplicacaoService.Linha> CalcularLinhas(AplicacaoService.Dados dados)
+    {
+        {
+            IEnumerable<AplicacaoService.Linha> q = dados.Linhas;
             if (_setorFixo != "") q = q.Where(l => l.Origem == _setorFixo);
             if (_origem != "") q = q.Where(l => l.Origem == _origem);
             if (_vendedores.Count > 0) q = q.Where(l => _vendedores.Contains(l.Vendedor));
             if (_aplicadores.Count > 0) q = q.Where(l => _aplicadores.Contains(l.Aplicador));
             if (_status.Count > 0) q = q.Where(l => _status.Contains(StatusDe(l)));
+            if (_creditos.Count > 0) q = q.Where(l => _creditos.Contains(CreditoDe(l)));
             if (_soAtrasadas) q = q.Where(Atrasada);
             if (_soPendentes) q = q.Where(Pendente);
             if (_soIc) q = q.Where(l => l.BuOrigem != "");
@@ -513,16 +642,17 @@ else if (_dados is { } d)
 
     private void Limpar()
     {
+        _limpezas++;
         _busca = ""; _origem = ""; _soAtrasadas = false; _soPendentes = false; _soIc = false; _semRevisoes = false;
         _de = _ate = null; _ano = ""; _meses.Clear();
-        _vendedores.Clear(); _aplicadores.Clear(); _status.Clear();
+        _vendedores.Clear(); _aplicadores.Clear(); _status.Clear(); _creditos.Clear();
     }
 
     // ---- ordem das colunas (arrastar o cabeçalho) ------------------------------
     // Uma ordem só, por usuário, para a Tabela de dados e as listas de atrasadas,
     // pendentes e propostas do recorte; guardada por letra da coluna (NB).
     private const string ChaveColunas = "aplicacao";
-    private static readonly string[] TabelasIds = { "dados", "atrasadas", "pendentes", "lista" };
+    private static readonly string[] TabelasIds = { "dados", "atrasadas", "atrasvend", "pendentes", "lista" };
     private string[] _ordemColunas = Array.Empty<string>();
     private int _ordemVersao = -1;
 
@@ -541,15 +671,48 @@ else if (_dados is { } d)
 
     // Colunas na ordem do usuário; as que não estão na ordem gravada (coluna nova
     // na planilha) ficam no fim, na ordem original.
+    private List<AplicacaoService.Coluna>? _colsCache;
+    private AplicacaoService.Dados? _colsCacheDe;
+    private string[]? _colsCacheOrdem;
     private List<AplicacaoService.Coluna> Colunas(AplicacaoService.Dados d)
     {
         var ordem = OrdemColunas;
-        if (ordem.Length == 0) return d.Colunas;
+        if (_colsCache is not null && ReferenceEquals(_colsCacheDe, d) && ReferenceEquals(_colsCacheOrdem, ordem)) return _colsCache;
+        _colsCacheDe = d; _colsCacheOrdem = ordem;
+        return _colsCache = MontarColunas(d, ordem);
+    }
+
+    private static List<AplicacaoService.Coluna> MontarColunas(AplicacaoService.Dados d, string[] ordem)
+    {
         var pos = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < ordem.Length; i++) pos.TryAdd(ordem[i], i);
-        return d.Colunas.Select((c, i) => (c, k: pos.TryGetValue(c.Letra, out var p) ? p : ordem.Length + i))
-                        .OrderBy(x => x.k).Select(x => x.c).ToList();
+        var lista = ordem.Length == 0 ? d.Colunas.ToList()
+            : d.Colunas.Select((c, i) => (c, k: pos.TryGetValue(c.Letra, out var p) ? p : ordem.Length + i))
+                       .OrderBy(x => x.k).Select(x => x.c).ToList();
+        // Credit Check Status e Notes (AFM) são importantes: se a pessoa ainda não
+        // escolheu onde ficam, entram logo depois do número da proposta, não no fim.
+        var destaque = lista.Where(c => (c.Letra == AplicacaoService.ColCreditCheck || c.Letra == AplicacaoService.ColNotes) && !pos.ContainsKey(c.Letra)).ToList();
+        if (destaque.Count == 0) return lista;
+        foreach (var c in destaque) lista.Remove(c);
+        var iNum = lista.FindIndex(c => OpportunityImporter.Normalizar(c.Rotulo) is "quotenumber" or "quote number" or "proposta" or "proposal");
+        lista.InsertRange(iNum >= 0 ? iNum + 1 : 0, destaque.OrderBy(c => c.Letra == AplicacaoService.ColNotes));
+        return lista;
     }
+
+    // Credit Check Status como etiqueta colorida: aprovado (verde), pendente
+    // (âmbar), bloqueado/recusado (vermelho); outros valores em cinza.
+    private static string CreditoCss(string? v)
+    {
+        var t = OpportunityImporter.Normalizar(v ?? "");
+        if (t == "") return "";
+        if (new[] { "reject", "recus", "block", "bloq", "hold", "denied", "negad", "fail", "declin", "suspen" }.Any(t.Contains)) return "cc-neg";
+        if (new[] { "pend", "wait", "aguard", "progress", "review", "analis", "request", "solicit", "open", "submit" }.Any(t.Contains)) return "cc-warn";
+        if (new[] { "approv", "aprov", "ok", "releas", "liberad", "clear", "pass", "accept", "done", "complet" }.Any(t.Contains)) return "cc-pos";
+        return "cc-neu";
+    }
+    private static RenderFragment ChipCredito(string? v) => string.IsNullOrWhiteSpace(v)
+        ? @<span class="muted">—</span>
+        : @<span class="cc-chip @CreditoCss(v)" title="Credit Check Status (AFM · coluna AQ)">@v!.Trim()</span>;
 
     /// <summary>Nova ordem depois de arrastar um cabeçalho (chamado pelo JS).</summary>
     [JSInvokable]
@@ -582,7 +745,36 @@ else if (_dados is { } d)
 
     // Coluna fixa "Due" (prazo do cliente) em todas as tabelas, quando a tabela não traz a sua.
     private const int ColDue = -10;
-    private bool DueFixo(AplicacaoService.Dados d) => !d.Colunas.Any(c => OpportunityImporter.Normalizar(c.Rotulo) is "due" or "due date");
+    private AplicacaoService.Dados? _dueDe;
+    private bool _dueFixo;
+    private bool DueFixo(AplicacaoService.Dados d)
+    {
+        if (!ReferenceEquals(_dueDe, d)) { _dueDe = d; _dueFixo = !d.Colunas.Any(c => OpportunityImporter.Normalizar(c.Rotulo) is "due" or "due date"); }
+        return _dueFixo;
+    }
+
+    // Largura mínima de cada coluna, estimada uma vez pelo conteúdo da base inteira.
+    // Com as linhas desenhadas aos poucos (só as visíveis), a coluna não muda de
+    // largura conforme a rolagem. Vai no data-minw do cabeçalho; o colResize aplica.
+    private AplicacaoService.Dados? _largDe;
+    private Dictionary<int, int> _larg = new();
+    private int LarguraMin(AplicacaoService.Dados d, AplicacaoService.Coluna c)
+    {
+        if (!ReferenceEquals(_largDe, d))
+        {
+            _largDe = d;
+            _larg = new Dictionary<int, int>();
+            foreach (var col in d.Colunas)
+            {
+                var max = 1;
+                if (col.Indice == d.IndiceValor) max = d.Linhas.Count == 0 ? 8 : d.Linhas.Max(l => Fmt.Brl(l.ValorBrl).Length);
+                else foreach (var l in d.Linhas) { var n = l.Valores[col.Indice]?.Length ?? 0; if (n > max) max = n; }
+                var cab = (col.Rotulo ?? "").Length * 8 + 30;      // cabeçalho em maiúsculas, com folga para a seta
+                _larg[col.Indice] = col.Letra == AplicacaoService.ColNotes ? 300 : Math.Max(cab, Math.Min(max, 60) * 7 + 26);
+            }
+        }
+        return _larg.TryGetValue(c.Indice, out var px) ? px : 80;
+    }
 
     private List<AplicacaoService.Linha> Ordenar(string tabela, List<AplicacaoService.Linha> rows)
     {
@@ -626,62 +818,102 @@ else if (_dados is { } d)
 
     // Cabeçalhos: arrastar move a coluna; a borda direita ajusta a largura (guardada no
     // navegador, a mesma para todas as tabelas da tela); clicar numa coluna de data ordena.
+    //
+    // Desempenho: cada tabela desenha as primeiras linhas (100; 200 na Tabela de
+    // dados) e oferece "Mostrar mais" / "Mostrar todas". Com milhares de
+    // propostas, desenhar todas punha centenas de milhares de elementos na
+    // página e cada clique, filtro ou rolagem travava. (O desenho "só do que
+    // está visível" dependia de um recurso do navegador que falhava em algumas
+    // máquinas: as tabelas ficavam vazias.)
+    private readonly Dictionary<string, int> _limite = new();
+    private string _limiteChave = "";
+    private int Limite(string id)
+    {
+        var chave = ChaveFiltros();
+        if (chave != _limiteChave) { _limite.Clear(); _limiteChave = chave; }   // filtro novo: volta ao começo
+        return _limite.TryGetValue(id, out var n) ? n : (id == "dados" ? 200 : 100);
+    }
+    private void MostrarMais(string id, int total) => _limite[id] = Math.Min(total, Limite(id) + (id == "dados" ? 500 : 200));
+    private void MostrarTodas(string id, int total) => _limite[id] = Math.Max(total, 1);
     private RenderFragment TabelaCore(string id, AplicacaoService.Dados d, List<AplicacaoService.Linha> rows, string altura,
-                                  string? colunaExtra, Func<AplicacaoService.Linha, string>? extra, string classeLinha) =>
-        @<div class="table-wrap tbl-compact" style="max-height:@altura;overflow:auto">
+                                  string? colunaExtra, Func<AplicacaoService.Linha, string>? extra, string classeLinha)
+    {
+        var cols = Colunas(d);
+        var due = DueFixo(d);
+        var datas = ColunasData(d);
+        var lim = Limite(id);
+        var visiveis = rows.Count > lim ? rows.Take(lim).ToList() : rows;
+        var nCols = d.Colunas.Count + (colunaExtra is not null ? 2 : 1) + (due ? 1 : 0);
+        RenderFragment<AplicacaoService.Linha> linha = l =>
+                    @<tr class="clickable @classeLinha" title="Dois cliques abrem a proposta" @ondblclick="() => _detalhe = l">
+                        <td class="center"><span class="setor-tag setor-@l.Origem.ToLower()">@l.Origem</span></td>
+                        @if (extra is not null) { <td class="right num col-strong">@extra(l)</td> }
+                        @if (due) { <td class="nowrap">@(l.Due is { } du ? du.ToString("dd/MM/yyyy") : "—")</td> }
+                        @foreach (var c in cols)
+                        {
+                            if (c.Indice == d.IndiceValor)
+                            {
+                                <td class="right num">@Fmt.Brl(l.ValorBrl)</td>
+                            }
+                            else if (c.Letra == AplicacaoService.ColCreditCheck)
+                            {
+                                <td class="nowrap">@ChipCredito(l.Valores[c.Indice])</td>
+                            }
+                            else if (c.Letra == AplicacaoService.ColNotes)
+                            {
+                                <td class="td-notas" title="@l.Valores[c.Indice]">@(string.IsNullOrWhiteSpace(l.Valores[c.Indice]) ? "—" : l.Valores[c.Indice])</td>
+                            }
+                            else
+                            {
+                                <td>@(string.IsNullOrWhiteSpace(l.Valores[c.Indice]) ? "—" : l.Valores[c.Indice])</td>
+                            }
+                        }
+                    </tr>;
+        return @<div class="table-wrap tbl-compact" style="max-height:@altura;overflow:auto">
             <table class="grid-tbl" data-rsz="@ChaveColunas">
                 <thead>
                     <tr id="apl-th-@id" class="th-drag">
-                        <th class="center" data-rk="_origem">Origem<span class="col-rsz" title="Arraste para ajustar a largura · duplo clique volta ao automático"></span></th>
-                        @if (colunaExtra is not null) { <th class="right" data-rk="_extra">@colunaExtra<span class="col-rsz" title="Arraste para ajustar a largura · duplo clique volta ao automático"></span></th> }
-                        @if (DueFixo(d))
+                        <th class="center" data-rk="_origem" data-minw="76">Origem<span class="col-rsz" title="Arraste para ajustar a largura · duplo clique volta ao automático"></span></th>
+                        @if (colunaExtra is not null) { <th class="right" data-rk="_extra" data-minw="@((colunaExtra.Length * 8) + 30)">@colunaExtra<span class="col-rsz" title="Arraste para ajustar a largura · duplo clique volta ao automático"></span></th> }
+                        @if (due)
                         {
-                            <th class="th-sort nowrap @(_ordem.TryGetValue(id, out var od) && od.Col == ColDue ? "sorted" : "")" data-rk="_due"
+                            <th class="th-sort nowrap @(_ordem.TryGetValue(id, out var od) && od.Col == ColDue ? "sorted" : "")" data-rk="_due" data-minw="104"
                                 title="Due — prazo do cliente · clique para ordenar (crescente / decrescente)" @onclick="() => OrdenarPor(id, ColDue)">Due<span class="sort-ic">@SetaOrdem(id, ColDue)</span><span class="col-rsz" title="Arraste para ajustar a largura · duplo clique volta ao automático"></span></th>
                         }
-                        @foreach (var c in Colunas(d))
+                        @foreach (var c in cols)
                         {
                             var col = c.Indice;
-                            if (ColunasData(d).Contains(col))
+                            if (datas.Contains(col))
                             {
-                                <th class="th-sort @(_ordem.TryGetValue(id, out var oo) && oo.Col == col ? "sorted" : "")" draggable="true" data-key="@c.Letra"
+                                <th class="th-sort @(_ordem.TryGetValue(id, out var oo) && oo.Col == col ? "sorted" : "")" draggable="true" data-key="@c.Letra" data-minw="@LarguraMin(d, c)"
                                     title="@c.Rotulo (@c.Origem) — clique para ordenar por data (crescente / decrescente) · arraste para mover"
                                     @onclick="() => OrdenarPor(id, col)">@c.Rotulo<span class="sort-ic">@SetaOrdem(id, col)</span><span class="col-rsz" title="Arraste para ajustar a largura · duplo clique volta ao automático"></span></th>
                             }
                             else
                             {
-                                <th class="@(c.Indice == d.IndiceValor ? "right" : "")" draggable="true" data-key="@c.Letra" title="@c.Rotulo (@c.Origem) — arraste para mover a coluna">@c.Rotulo<span class="col-rsz" title="Arraste para ajustar a largura · duplo clique volta ao automático"></span></th>
+                                <th class="@(c.Indice == d.IndiceValor ? "right" : "")" draggable="true" data-key="@c.Letra" data-minw="@LarguraMin(d, c)" title="@c.Rotulo (@c.Origem) — arraste para mover a coluna">@c.Rotulo<span class="col-rsz" title="Arraste para ajustar a largura · duplo clique volta ao automático"></span></th>
                             }
                         }
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach (var l in rows)
+                    @foreach (var l in visiveis) { @linha(l) }
+                    @if (rows.Count > visiveis.Count)
                     {
-                        <tr class="clickable @classeLinha" title="Dois cliques abrem a proposta" @ondblclick="() => _detalhe = l">
-                            <td class="center"><span class="setor-tag setor-@l.Origem.ToLower()">@l.Origem</span></td>
-                            @if (extra is not null) { <td class="right num col-strong">@extra(l)</td> }
-                            @if (DueFixo(d)) { <td class="nowrap">@(l.Due is { } du ? du.ToString("dd/MM/yyyy") : "—")</td> }
-                            @foreach (var c in Colunas(d))
-                            {
-                                if (c.Indice == d.IndiceValor)
-                                {
-                                    <td class="right num">@Fmt.Brl(l.ValorBrl)</td>
-                                }
-                                else
-                                {
-                                    <td>@(string.IsNullOrWhiteSpace(l.Valores[c.Indice]) ? "—" : l.Valores[c.Indice])</td>
-                                }
-                            }
-                        </tr>
+                        <tr class="tbl-mais"><td colspan="@nCols">
+                            <span>Mostrando @visiveis.Count.ToString("N0", _pt) de @rows.Count.ToString("N0", _pt)</span>
+                            <button class="btn-ghost sm" @onclick="() => MostrarMais(id, rows.Count)">Mostrar mais</button>
+                            <button class="btn-link" @onclick="() => MostrarTodas(id, rows.Count)">Mostrar todas</button>
+                        </td></tr>
                     }
                     @if (rows.Count == 0)
                     {
-                        <tr><td colspan="@(d.Colunas.Count + (colunaExtra is not null ? 2 : 1) + (DueFixo(d) ? 1 : 0))" class="empty">Nenhuma linha no recorte.</td></tr>
+                        <tr><td colspan="@(d.Colunas.Count + (colunaExtra is not null ? 2 : 1) + (due ? 1 : 0))" class="empty">Nenhuma linha no recorte.</td></tr>
                     }
                 </tbody>
             </table>
         </div>;
+    }
 
     // ---- agrupamentos ---------------------------------------------------------
     private sealed record Fatia(string Rotulo, double Valor, string Extra = "");
@@ -990,7 +1222,8 @@ else if (_dados is { } d)
     private Task Exportar() => ExportarLista(Linhas, "aplicacao");
 
     private async Task ExportarLista(List<AplicacaoService.Linha> linhas, string nome,
-                                     string? colunaExtra = null, Func<AplicacaoService.Linha, string>? extra = null)
+                                     string? colunaExtra = null, Func<AplicacaoService.Linha, string>? extra = null,
+                                     (string Titulo, Func<AplicacaoService.Linha, string> Valor)[]? mais = null)
     {
         if (_dados is not { } d || linhas.Count == 0) return;
         using var wb = new ClosedXML.Excel.XLWorkbook();
@@ -998,6 +1231,7 @@ else if (_dados is { } d)
         var col = 1;
         ws.Cell(1, col++).Value = "Origem";
         if (colunaExtra is not null) ws.Cell(1, col++).Value = colunaExtra;
+        foreach (var m in mais ?? Array.Empty<(string, Func<AplicacaoService.Linha, string>)>()) ws.Cell(1, col++).Value = m.Titulo;
         var due = DueFixo(d);
         if (due) ws.Cell(1, col++).Value = "Due";
         var colunas = Colunas(d);                  // mesma ordem da tela
@@ -1015,6 +1249,7 @@ else if (_dados is { } d)
                 if (int.TryParse(v, out var n)) ws.Cell(r, col).Value = n; else ws.Cell(r, col).Value = v;
                 col++;
             }
+            foreach (var m in mais ?? Array.Empty<(string, Func<AplicacaoService.Linha, string>)>()) ws.Cell(r, col++).Value = m.Valor(l);
             if (due)
             {
                 if (l.Due is { } du) { ws.Cell(r, col).Value = du; ws.Cell(r, col).Style.DateFormat.Format = "dd/mm/yyyy"; }
@@ -1039,5 +1274,379 @@ else if (_dados is { } d)
         wb.SaveAs(ms);
         await JS.InvokeVoidAsync("appDownload", $"{nome}_{DateTime.Today:yyyy-MM-dd}.xlsx",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Convert.ToBase64String(ms.ToArray()));
+    }
+}
+
+@code {
+    // ==== Triagem das atrasadas: atraso do aplicador × atraso do vendedor ====
+    // Toda atrasada nasce na conta do aplicador. A gestora arrasta (ou clica em
+    // "Vendedor") as que atrasaram por falta de informação/definição do vendedor.
+    // A marca fica gravada na pasta de dados compartilhada (AtrasoVendedorRepository).
+    private Dictionary<string, AtrasoVendedorRepository.Marca> _marcas = new(StringComparer.OrdinalIgnoreCase);
+    private string _nome = "";
+    private string? _arrastando;                 // chave do cartão sendo arrastado
+    private string _triFiltroApl = "";           // filtro por aplicador na coluna da esquerda
+    private string _triFiltroVend = "";          // filtro por vendedor na coluna da direita
+    private string _triBusca = "";
+    private string? _triAviso;                   // última ação, com "desfazer"
+    private (string Id, AtrasoVendedorRepository.Marca? Antes)? _triDesfazer;
+
+    // Colunas a mais na exportação das atrasadas do vendedor.
+    private (string Titulo, Func<AplicacaoService.Linha, string> Valor)[] ColunasMarca => new (string, Func<AplicacaoService.Linha, string>)[]
+    {
+        ("Motivo", l => MarcaDe(l)?.Motivo ?? ""),
+        ("Movida por", l => MarcaDe(l)?.Por ?? ""),
+        ("Movida em", l => MarcaDe(l)?.Em is { } em ? em.ToString("dd/MM/yyyy HH:mm") : ""),
+    };
+
+    private AtrasoVendedorRepository.Marca? MarcaDe(AplicacaoService.Linha l) =>
+        _marcas.TryGetValue(AtrasoVendedorRepository.Chave(l), out var m) ? m : null;
+    private bool DoVendedor(AplicacaoService.Linha l) => MarcaDe(l) is not null;
+
+    // Coluna do cliente/planta para o cartão (PlantName no AFM/NB).
+    private int _iPlanta = -2;
+    private AplicacaoService.Dados? _iPlantaDe;
+    private int IndicePlanta
+    {
+        get
+        {
+            if (_dados is null) return -1;
+            if (!ReferenceEquals(_iPlantaDe, _dados))
+            {
+                _iPlantaDe = _dados;
+                var nomes = new[] { "plantname", "plant name", "plant", "customer", "cliente", "account", "account name", "accountname" };
+                _iPlanta = nomes.Select(n => _dados.Colunas.FirstOrDefault(c => OpportunityImporter.Normalizar(c.Rotulo) == n))
+                                .FirstOrDefault(c => c is not null)?.Indice ?? -1;
+            }
+            return _iPlanta;
+        }
+    }
+    private string PlantaDe(AplicacaoService.Linha l) => IndicePlanta >= 0 ? (l.Valores[IndicePlanta] ?? "").Trim() : "";
+
+    private void Recarregar() { try { _marcas = Triagem.Todas(); } catch { } }
+
+    private void ParaVendedor(AplicacaoService.Linha l, string? motivo = null)
+    {
+        var id = AtrasoVendedorRepository.Chave(l);
+        var antes = MarcaDe(l);
+        Triagem.Marcar(id, motivo ?? antes?.Motivo ?? AtrasoVendedorRepository.Motivos[0], _nome);
+        Recarregar();
+        if (antes is null)
+        {
+            _triDesfazer = (id, null);
+            _triAviso = $"{Traco(l.Chave)} foi para Atraso do vendedor.";
+        }
+    }
+
+    private void ParaAplicador(AplicacaoService.Linha l)
+    {
+        var id = AtrasoVendedorRepository.Chave(l);
+        var antes = MarcaDe(l);
+        if (antes is null) return;
+        Triagem.Desmarcar(id);
+        Recarregar();
+        _triDesfazer = (id, antes);
+        _triAviso = $"{Traco(l.Chave)} voltou para Atraso do aplicador.";
+    }
+
+    private void Desfazer()
+    {
+        if (_triDesfazer is not { } u) return;
+        if (u.Antes is { } m) Triagem.Marcar(u.Id, m.Motivo, m.Por);
+        else Triagem.Desmarcar(u.Id);
+        Recarregar();
+        _triDesfazer = null; _triAviso = null;
+    }
+
+    // Começar/terminar o arraste não muda nada na tela (o destaque é do app.js):
+    // sem redesenhar a página, o arraste começa na hora.
+    private bool _pularRender;
+    private void ComecouArraste(string chave) { _arrastando = chave; _pularRender = true; }
+    private void TerminouArraste() { _arrastando = null; _pularRender = true; }
+    protected override bool ShouldRender()
+    {
+        if (!_pularRender) return true;
+        _pularRender = false;
+        return false;
+    }
+
+    private void Soltar(bool vendedor, List<AplicacaoService.Linha> todas)
+    {
+        var chave = _arrastando;
+        _arrastando = null;
+        if (chave is null) return;
+        var l = todas.FirstOrDefault(x => AtrasoVendedorRepository.Chave(x) == chave);
+        if (l is null || DoVendedor(l) == vendedor) return;
+        if (vendedor) ParaVendedor(l); else ParaAplicador(l);
+    }
+
+    private static string Severidade(int dias) => dias > 60 ? "sev3" : dias > 30 ? "sev2" : "sev1";
+
+    private bool PassaBuscaTri(AplicacaoService.Linha l)
+    {
+        if (string.IsNullOrWhiteSpace(_triBusca)) return true;
+        var b = _triBusca.Trim();
+        return new[] { l.Chave, PlantaDe(l), l.Aplicador, l.Vendedor, l.Country }
+            .Any(v => (v ?? "").Contains(b, StringComparison.CurrentCultureIgnoreCase));
+    }
+
+    private RenderFragment RenderTriagem(List<(AplicacaoService.Linha L, int Dias)> atrasadas)
+    {
+        var todas = atrasadas.Select(x => x.L).ToList();
+        var apl = atrasadas.Where(x => !DoVendedor(x.L) && PassaBuscaTri(x.L)).ToList();
+        var ven = atrasadas.Where(x => DoVendedor(x.L) && PassaBuscaTri(x.L)).ToList();
+        var aplChips = apl.GroupBy(x => Traco(x.L.Aplicador)).Select(g => (Nome: g.Key, Qtd: g.Count())).OrderByDescending(g => g.Qtd).ThenBy(g => g.Nome).ToList();
+        var venChips = ven.GroupBy(x => Traco(x.L.Vendedor)).Select(g => (Nome: g.Key, Qtd: g.Count())).OrderByDescending(g => g.Qtd).ThenBy(g => g.Nome).ToList();
+        if (_triFiltroApl != "" && aplChips.All(c => c.Nome != _triFiltroApl)) _triFiltroApl = "";
+        if (_triFiltroVend != "" && venChips.All(c => c.Nome != _triFiltroVend)) _triFiltroVend = "";
+        var aplVis = apl.Where(x => _triFiltroApl == "" || Traco(x.L.Aplicador) == _triFiltroApl).ToList();
+        var venVis = ven.Where(x => _triFiltroVend == "" || Traco(x.L.Vendedor) == _triFiltroVend).ToList();
+        var totalApl = atrasadas.Count(x => !DoVendedor(x.L));
+        var totalVen = atrasadas.Count(x => DoVendedor(x.L));
+        var hoje = DateTime.Today;
+
+        return @<div class="tri">
+            @* Como usar, em três passos — para quem nunca viu a tela. *@
+            <div class="tri-passos">
+                <div class="tri-passo"><span class="tri-n">1</span><div><b>Toda atrasada começa no aplicador</b><small>É a coluna da esquerda, da mais atrasada para a mais recente.</small></div></div>
+                <div class="tri-passo"><span class="tri-n">2</span><div><b>Arraste o cartão para a direita</b><small>Quando o atraso foi do vendedor. Ou clique em <em>Vendedor</em> no cartão.</small></div></div>
+                <div class="tri-passo"><span class="tri-n">3</span><div><b>Escolha o motivo</b><small>Para desfazer, arraste de volta ou clique em <em>Aplicador</em>.</small></div></div>
+                <label class="tri-busca">@Icons.Svg("search")<input placeholder="Buscar proposta, planta, pessoa…" @bind="_triBusca" @bind:event="oninput" /></label>
+            </div>
+
+            @if (_triAviso is not null)
+            {
+                <div class="tri-aviso">@Icons.Svg("check")<span>@_triAviso</span>
+                    <button class="btn-link" @onclick="Desfazer">Desfazer</button>
+                    <button class="tri-aviso-x" title="Fechar" @onclick="() => { _triAviso = null; _triDesfazer = null; }">@Icons.Svg("x")</button>
+                </div>
+            }
+
+            @if (atrasadas.Count == 0)
+            {
+                <div class="empty">Nenhuma proposta atrasada no recorte. 🎉</div>
+            }
+            else
+            {
+                <div class="tri-board">
+                    @* ---- coluna: atraso do aplicador ---- *@
+                    <section class="tri-lane tri-apl" data-tri-zone="apl"
+                             @ondragover:preventDefault="true" @ondrop="() => Soltar(false, todas)">
+                        <header class="tri-lane-h">
+                            <span class="tri-lane-ico">@Icons.Svg("tool")</span>
+                            <div class="tri-lane-t"><b>Atraso do aplicador</b><small>conta no desempenho do aplicador</small></div>
+                            <span class="tri-count">@totalApl</span>
+                        </header>
+                        <div class="tri-kpis">
+                            <span><b>@(apl.Count > 0 ? Math.Round(apl.Average(x => x.Dias)).ToString("0") : "—")</b> dias em média</span>
+                            <span><b>@(apl.Count > 0 ? apl.Max(x => x.Dias).ToString() : "—")</b> a mais antiga</span>
+                        </div>
+                        @if (aplChips.Count > 1)
+                        {
+                            <div class="tri-chips">
+                                <button class="tri-chip @(_triFiltroApl == "" ? "on" : "")" @onclick='() => _triFiltroApl = ""'>Todos <i>@apl.Count</i></button>
+                                @foreach (var c in aplChips)
+                                {
+                                    var nome = c.Nome;
+                                    <button class="tri-chip @(_triFiltroApl == nome ? "on" : "")" @onclick="() => _triFiltroApl = _triFiltroApl == nome ? string.Empty : nome">@nome <i>@c.Qtd</i></button>
+                                }
+                            </div>
+                        }
+                        <div class="tri-list">
+                            @foreach (var x in aplVis.Take(Limite("ctl-apl"))) { @Cartao(x.L, x.Dias, false, hoje) }
+                            @MaisTriagem("ctl-apl", aplVis.Count)
+                            @if (aplVis.Count == 0)
+                            {
+                                <div class="tri-vazio">@Icons.Svg("check")<span>@(totalApl == 0 ? "Nenhuma atrasada na conta do aplicador." : "Nada com esse filtro.")</span></div>
+                            }
+                        </div>
+                        <div class="tri-drop-hint">@Icons.Svg("arrow-left")Solte aqui para voltar ao aplicador</div>
+                    </section>
+
+                    @* ---- coluna: atraso do vendedor ---- *@
+                    <section class="tri-lane tri-ven" data-tri-zone="ven"
+                             @ondragover:preventDefault="true" @ondrop="() => Soltar(true, todas)">
+                        <header class="tri-lane-h">
+                            <span class="tri-lane-ico">@Icons.Svg("user")</span>
+                            <div class="tri-lane-t"><b>Atraso do vendedor</b><small>faltou informação ou definição do vendedor</small></div>
+                            <span class="tri-count">@totalVen</span>
+                            <button class="btn-ghost sm" title="Exportar as atrasadas do vendedor para Excel" disabled="@(ven.Count == 0)"
+                                    @onclick='() => ExportarLista(ven.Select(v => v.L).ToList(), "propostas_atrasadas_vendedor", "Dias de atraso", l => (hoje - l.Due!.Value).Days.ToString(),
+                                        ColunasMarca)'>@Icons.Svg("download")Excel</button>
+                        </header>
+                        <div class="tri-kpis">
+                            <span><b>@(ven.Count > 0 ? Math.Round(ven.Average(x => x.Dias)).ToString("0") : "—")</b> dias em média</span>
+                            <span><b>@(ven.Count > 0 ? ven.Max(x => x.Dias).ToString() : "—")</b> a mais antiga</span>
+                        </div>
+                        @if (venChips.Count > 1)
+                        {
+                            <div class="tri-chips">
+                                <button class="tri-chip @(_triFiltroVend == "" ? "on" : "")" @onclick='() => _triFiltroVend = ""'>Todos <i>@ven.Count</i></button>
+                                @foreach (var c in venChips)
+                                {
+                                    var nome = c.Nome;
+                                    <button class="tri-chip @(_triFiltroVend == nome ? "on" : "")" @onclick="() => _triFiltroVend = _triFiltroVend == nome ? string.Empty : nome">@nome <i>@c.Qtd</i></button>
+                                }
+                            </div>
+                        }
+                        <div class="tri-list">
+                            @foreach (var x in venVis.Take(Limite("ctl-ven"))) { @Cartao(x.L, x.Dias, true, hoje) }
+                            @MaisTriagem("ctl-ven", venVis.Count)
+                            @if (totalVen == 0)
+                            {
+                                <div class="tri-alvo">
+                                    <span class="tri-alvo-ico">@Icons.Svg("grip")</span>
+                                    <b>Arraste para cá</b>
+                                    <small>as propostas que atrasaram por causa do vendedor</small>
+                                </div>
+                            }
+                            else if (venVis.Count == 0)
+                            {
+                                <div class="tri-vazio"><span>Nada com esse filtro.</span></div>
+                            }
+                        </div>
+                        <div class="tri-drop-hint">@Icons.Svg("arrow-right")Solte aqui: atraso do vendedor</div>
+                    </section>
+                </div>
+            }
+        </div>;
+    }
+
+    // Versão simples para o Desempenho: duas listas lado a lado, uma linha por
+    // proposta, arrastar ou clicar na seta. Sem filtro por pessoa nem motivo
+    // (o motivo padrão entra; muda-se na sub-aba Controle).
+    private RenderFragment RenderTriagemLista(List<(AplicacaoService.Linha L, int Dias)> atrasadas)
+    {
+        var todas = atrasadas.Select(x => x.L).ToList();
+        var apl = atrasadas.Where(x => !DoVendedor(x.L)).ToList();
+        var ven = atrasadas.Where(x => DoVendedor(x.L)).ToList();
+        return @<div class="tris">
+            @if (_triAviso is not null)
+            {
+                <div class="tri-aviso">@Icons.Svg("check")<span>@_triAviso</span>
+                    <button class="btn-link" @onclick="Desfazer">Desfazer</button>
+                    <button class="tri-aviso-x" title="Fechar" @onclick="() => { _triAviso = null; _triDesfazer = null; }">@Icons.Svg("x")</button>
+                </div>
+            }
+            @if (atrasadas.Count == 0)
+            {
+                <div class="empty">Nenhuma proposta atrasada no recorte.</div>
+            }
+            else
+            {
+                <div class="tris-board">
+                    <section class="tris-col tri-apl" data-tri-zone="apl" @ondragover:preventDefault="true" @ondrop="() => Soltar(false, todas)">
+                        <header class="tris-h">@Icons.Svg("tool")<b>Atraso do aplicador</b><span class="tri-count">@apl.Count</span></header>
+                        <div class="tris-list">
+                            @foreach (var x in apl.Take(Limite("tri-apl"))) { @LinhaSimples(x.L, x.Dias, false) }
+                            @MaisTriagem("tri-apl", apl.Count)
+                            @if (apl.Count == 0) { <div class="tri-vazio">@Icons.Svg("check")<span>Nenhuma atrasada na conta do aplicador.</span></div> }
+                        </div>
+                        <div class="tri-drop-hint">@Icons.Svg("arrow-left")Solte aqui para voltar ao aplicador</div>
+                    </section>
+                    <section class="tris-col tri-ven" data-tri-zone="ven" @ondragover:preventDefault="true" @ondrop="() => Soltar(true, todas)">
+                        <header class="tris-h">@Icons.Svg("user")<b>Atraso do vendedor</b><span class="tri-count">@ven.Count</span></header>
+                        <div class="tris-list">
+                            @foreach (var x in ven.Take(Limite("tri-ven"))) { @LinhaSimples(x.L, x.Dias, true) }
+                            @MaisTriagem("tri-ven", ven.Count)
+                            @if (ven.Count == 0) { <div class="tris-alvo">@Icons.Svg("grip")<span>Arraste para cá as atrasadas por causa do vendedor</span></div> }
+                        </div>
+                        <div class="tri-drop-hint">@Icons.Svg("arrow-right")Solte aqui: atraso do vendedor</div>
+                    </section>
+                </div>
+            }
+        </div>;
+    }
+
+    private RenderFragment MaisTriagem(string id, int total)
+    {
+        var lim = Limite(id);
+        if (total <= lim) return @<text></text>;
+        return @<div class="tri-mais"><span>Mostrando @lim de @total</span>
+            <button class="btn-link" @onclick="() => MostrarMais(id, total)">Mostrar mais</button>
+            <button class="btn-link" @onclick="() => MostrarTodas(id, total)">Todas</button></div>;
+    }
+
+    private RenderFragment LinhaSimples(AplicacaoService.Linha l, int dias, bool vendedor)
+    {
+        var chave = AtrasoVendedorRepository.Chave(l);
+        var planta = PlantaDe(l);
+        return @<div class="tris-row @Severidade(dias)" @key="chave" draggable="@(_organizando ? "false" : "true")" data-tri-card="@chave"
+                     title="Arraste para a outra lista · dois cliques abrem a proposta"
+                     @ondragstart="() => ComecouArraste(chave)" @ondragend="TerminouArraste" @ondblclick="() => _detalhe = l">
+            <span class="tri-grip">@Icons.Svg("grip")</span>
+            <span class="setor-tag setor-@l.Origem.ToLower()">@l.Origem</span>
+            <b class="tri-num">@Traco(l.Chave)</b>
+            @if (l.CreditCheck != "") { @ChipCredito(l.CreditCheck) }
+            <span class="tris-cli" title="@(planta + (l.Notas != "" ? " · Notes: " + l.Notas : ""))">@planta</span>
+            <span class="tris-pes" title="@(vendedor ? "Vendedor" : "Aplicador")">@Traco(vendedor ? l.Vendedor : l.Aplicador)</span>
+            <span class="tri-dias" title="Dias de atraso desde o Due">@dias <small>d</small></span>
+            @if (vendedor)
+            {
+                <button class="tris-move volta" title="Voltar para Atraso do aplicador" @onclick="() => ParaAplicador(l)">@Icons.Svg("arrow-left")</button>
+            }
+            else
+            {
+                <button class="tris-move" title="Mover para Atraso do vendedor" @onclick="() => ParaVendedor(l)">@Icons.Svg("arrow-right")</button>
+            }
+        </div>;
+    }
+
+    private RenderFragment Cartao(AplicacaoService.Linha l, int dias, bool vendedor, DateTime hoje)
+    {
+        var chave = AtrasoVendedorRepository.Chave(l);
+        var marca = vendedor ? MarcaDe(l) : null;
+        var planta = PlantaDe(l);
+        return @<article class="tri-card @Severidade(dias)" @key="chave" draggable="@(_organizando ? "false" : "true")" data-tri-card="@chave"
+                         title="Arraste para a outra coluna · dois cliques abrem a proposta"
+                         @ondragstart="() => ComecouArraste(chave)" @ondragend="TerminouArraste" @ondblclick="() => _detalhe = l">
+            <div class="tri-card-top">
+                <span class="tri-grip">@Icons.Svg("grip")</span>
+                <span class="setor-tag setor-@l.Origem.ToLower()">@l.Origem</span>
+                <b class="tri-num">@Traco(l.Chave)</b>
+                <span class="tri-dias" title="Dias de atraso desde o prazo do cliente (Due)">@dias <small>@(dias == 1 ? "dia" : "dias")</small></span>
+            </div>
+            @if (planta != "" || l.Country != "")
+            {
+                <div class="tri-cli">@Icons.Svg("customers")<span>@planta@(planta != "" && l.Country != "" ? " · " : "")@l.Country</span></div>
+            }
+            @if (l.CreditCheck != "" || l.Notas != "")
+            {
+                <div class="tri-afm">
+                    @if (l.CreditCheck != "") { <span class="tri-afm-k">Credit check</span>@ChipCredito(l.CreditCheck) }
+                    @if (l.Notas != "") { <div class="tri-notas" title="Notes (AFM · coluna AR): @l.Notas">@Icons.Svg("edit")<span>@l.Notas</span></div> }
+                </div>
+            }
+            <div class="tri-pess">
+                <span class="@(vendedor ? "" : "forte")" title="Aplicador">@Icons.Svg("tool")@Traco(l.Aplicador)</span>
+                <span class="@(vendedor ? "forte" : "")" title="Vendedor">@Icons.Svg("user")@Traco(l.Vendedor)</span>
+            </div>
+            @if (marca is not null)
+            {
+                <div class="tri-motivo">
+                    <select title="Motivo do atraso" value="@marca.Motivo" @onchange="e => ParaVendedor(l, e.Value?.ToString())" @onclick:stopPropagation="true">
+                        @foreach (var m in AtrasoVendedorRepository.Motivos.Union(new[] { marca.Motivo }).Where(m => m != ""))
+                        {
+                            <option value="@m" selected="@(m == marca.Motivo)">@m</option>
+                        }
+                    </select>
+                </div>
+            }
+            <div class="tri-card-foot">
+                <span class="tri-due">@Icons.Svg("calendar")Due @(l.Due?.ToString("dd/MM/yyyy") ?? "—")</span>
+                @if (marca is not null && (marca.Por != "" || marca.Em is not null))
+                {
+                    <span class="tri-por" title="Quem moveu e quando">@marca.Por@(marca.Em is { } em ? " · " + em.ToString("dd/MM") : "")</span>
+                }
+                @if (vendedor)
+                {
+                    <button class="tri-move volta" title="Voltar para Atraso do aplicador" @onclick="() => ParaAplicador(l)">@Icons.Svg("arrow-left")<span>Aplicador</span></button>
+                }
+                else
+                {
+                    <button class="tri-move" title="Mover para Atraso do vendedor" @onclick="() => ParaVendedor(l)"><span>Vendedor</span>@Icons.Svg("arrow-right")</button>
+                }
+            </div>
+        </article>;
     }
 }

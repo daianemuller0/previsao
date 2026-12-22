@@ -71,11 +71,7 @@
                     @onclick="AtualizarCopilot">@Icons.Svg("import")@(_gravandoCopilot ? T("Atualizando…", "Updating…") : T("Atualizar Copilot", "Update Copilot"))</button>
         }
         @* Montar a página: arrastar os painéis e escolher a largura de cada um. *@
-        <button class="btn-ghost @(_organizando ? "active" : "")" title="@T("Arrastar os painéis para montar a página do seu jeito", "Drag the panels to arrange the page your way")" @onclick="AlternarOrganizar">@Icons.Svg("layers")@(_organizando ? T("Concluir", "Done") : T("Organizar", "Arrange"))</button>
-        @if (_organizando)
-        {
-            <button class="btn-ghost" title="@T("Voltar à disposição original dos painéis", "Go back to the original panel layout")" @onclick="RestaurarLayout">@Icons.Svg("history")@T("Restaurar padrão", "Restore default")</button>
-        }
+        <button class="btn-ghost" title="@T("Mudar a ordem, a largura e o que aparece nesta página · só para você", "Change the order, width and what shows on this page · just for you")" @onclick="Personalizar">@Icons.Svg("layers")@T("Personalizar", "Customize")</button>
         <a class="btn-primary" href="/oportunidades">@Icons.Svg("opportunity")@T("Abrir Oportunidades", "Open Opportunities")</a>
     </div>
 </div>
@@ -1157,6 +1153,11 @@
         ChartPrefs.Save(_login, ChaveLayout, layout ?? "", ChartPrefsRepository.BarraPadrao);
         RecarregarChartPrefs();
     });
+
+    private async Task Personalizar()
+    {
+        try { await JS.InvokeVoidAsync("appLayout.personalizar", _ref); } catch { }
+    }
 
     private async Task AlternarOrganizar()
     {
