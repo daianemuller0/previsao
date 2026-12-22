@@ -77,7 +77,8 @@ else if (_dados is { } d)
     }
 
     <div class="filterbar filterbar-sticky">
-        <div class="flt"><span class="flt-label">Buscar</span><input class="flt-search" placeholder="qualquer coluna…" @bind="_busca" @bind:event="oninput" /></div>
+        @* Busca com espera (300 ms sem digitar): a página não é refeita a cada letra. *@
+        <BuscaAdiada Value="@_busca" Geracao="_limpezas" OnBuscar="t => _busca = t" />
         @if (_setorFixo == "")
         {
             <div class="flt"><span class="flt-label">Origem</span>
@@ -368,6 +369,7 @@ else if (_dados is { } d)
     private string _mapaMetrica = "qtd";
 
     private string _busca = "";
+    private int _limpezas;   // sobe a cada "Limpar filtros": a busca com espera descarta o que estava pendente
     private string _origem = "";
     private HashSet<string> _vendedores = new(StringComparer.OrdinalIgnoreCase);
     private HashSet<string> _aplicadores = new(StringComparer.OrdinalIgnoreCase);
@@ -487,13 +489,29 @@ else if (_dados is { } d)
     public void Dispose() => _ref?.Dispose();
 
     // ---- filtros --------------------------------------------------------------
-    private IEnumerable<string> Vendedores => Nomes(l => l.Vendedor);
-    private IEnumerable<string> Aplicadores => Nomes(l => l.Aplicador);
-    private IEnumerable<string> Statuses => (_dados?.Linhas ?? new()).Where(l => _setorFixo == "" || l.Origem == _setorFixo).Select(StatusDe)
-        .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s == SemStatus).ThenBy(s => s, StringComparer.CurrentCultureIgnoreCase);
-    private IEnumerable<string> Nomes(Func<AplicacaoService.Linha, string> pega) =>
-        (_dados?.Linhas ?? new()).Select(pega).Where(s => !string.IsNullOrWhiteSpace(s))
-            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s, StringComparer.CurrentCultureIgnoreCase);
+    // Opções dos filtros: calculadas UMA vez por leitura das planilhas. Antes eram
+    // refeitas sobre a base inteira a cada desenho da página (e mais de uma vez
+    // por filtro), o que pesava em todo clique.
+    private AplicacaoService.Dados? _opcoesDe;
+    private List<string> _optVend = new(), _optApl = new(), _optSta = new();
+    private List<int> _optAnos = new();
+    private void PrepararOpcoes()
+    {
+        if (ReferenceEquals(_opcoesDe, _dados)) return;
+        _opcoesDe = _dados;
+        var linhas = _dados?.Linhas ?? new();
+        _optVend = Nomes(linhas, l => l.Vendedor);
+        _optApl = Nomes(linhas, l => l.Aplicador);
+        _optSta = linhas.Where(l => _setorFixo == "" || l.Origem == _setorFixo).Select(StatusDe)
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s == SemStatus).ThenBy(s => s, StringComparer.CurrentCultureIgnoreCase).ToList();
+        _optAnos = linhas.Select(DataPeriodo).Where(x => x is not null).Select(x => x!.Value.Year).Distinct().OrderByDescending(a => a).ToList();
+    }
+    private IEnumerable<string> Vendedores { get { PrepararOpcoes(); return _optVend; } }
+    private IEnumerable<string> Aplicadores { get { PrepararOpcoes(); return _optApl; } }
+    private IEnumerable<string> Statuses { get { PrepararOpcoes(); return _optSta; } }
+    private static List<string> Nomes(List<AplicacaoService.Linha> linhas, Func<AplicacaoService.Linha, string> pega) =>
+        linhas.Select(pega).Where(s => !string.IsNullOrWhiteSpace(s))
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s, StringComparer.CurrentCultureIgnoreCase).ToList();
 
     // Data que conta no período: a de envio (Actual). Proposta ainda não enviada
     // não tem Actual — nela vale o prazo do cliente (Due), senão as pendentes e
@@ -501,15 +519,37 @@ else if (_dados is { } d)
     private static DateTime? DataPeriodo(AplicacaoService.Linha l) => l.Actual ?? l.Due;
 
     // Anos que aparecem na data do período, mais recente primeiro.
-    private IEnumerable<int> Anos =>
-        (_dados?.Linhas ?? new()).Select(DataPeriodo).Where(x => x is not null).Select(x => x!.Value.Year).Distinct().OrderByDescending(a => a);
+    private IEnumerable<int> Anos { get { PrepararOpcoes(); return _optAnos; } }
+
+    // O recorte é usado em vários pontos da página (contagens, abas, painéis).
+    // Calculado uma vez por combinação de filtros; antes era refeito a cada uso,
+    // várias vezes por desenho — inclusive a busca em todas as colunas.
+    private List<AplicacaoService.Linha>? _linhasCache;
+    private AplicacaoService.Dados? _linhasDe;
+    private string _linhasChave = "";
+    private string ChaveFiltros() => string.Join("\u0001", _setorFixo, _origem, _soAtrasadas, _soPendentes, _soIc, _semRevisoes,
+        _ano, _de?.ToString("yyyyMMdd") ?? "", _ate?.ToString("yyyyMMdd") ?? "", _busca, DateTime.Today.ToString("yyyyMMdd"),
+        string.Join("\u0002", _vendedores.OrderBy(x => x)), string.Join("\u0002", _aplicadores.OrderBy(x => x)),
+        string.Join("\u0002", _status.OrderBy(x => x)), string.Join("\u0002", _meses.OrderBy(x => x)));
 
     private List<AplicacaoService.Linha> Linhas
     {
         get
         {
             if (_dados is null) return new();
-            IEnumerable<AplicacaoService.Linha> q = _dados.Linhas;
+            var chave = ChaveFiltros();
+            if (_linhasCache is not null && ReferenceEquals(_linhasDe, _dados) && chave == _linhasChave) return _linhasCache;
+            _linhasCache = CalcularLinhas(_dados);
+            _linhasDe = _dados;
+            _linhasChave = chave;
+            return _linhasCache;
+        }
+    }
+
+    private List<AplicacaoService.Linha> CalcularLinhas(AplicacaoService.Dados dados)
+    {
+        {
+            IEnumerable<AplicacaoService.Linha> q = dados.Linhas;
             if (_setorFixo != "") q = q.Where(l => l.Origem == _setorFixo);
             if (_origem != "") q = q.Where(l => l.Origem == _origem);
             if (_vendedores.Count > 0) q = q.Where(l => _vendedores.Contains(l.Vendedor));
@@ -567,6 +607,7 @@ else if (_dados is { } d)
 
     private void Limpar()
     {
+        _limpezas++;
         _busca = ""; _origem = ""; _soAtrasadas = false; _soPendentes = false; _soIc = false; _semRevisoes = false;
         _de = _ate = null; _ano = ""; _meses.Clear();
         _vendedores.Clear(); _aplicadores.Clear(); _status.Clear();
@@ -595,9 +636,19 @@ else if (_dados is { } d)
 
     // Colunas na ordem do usuário; as que não estão na ordem gravada (coluna nova
     // na planilha) ficam no fim, na ordem original.
+    private List<AplicacaoService.Coluna>? _colsCache;
+    private AplicacaoService.Dados? _colsCacheDe;
+    private string[]? _colsCacheOrdem;
     private List<AplicacaoService.Coluna> Colunas(AplicacaoService.Dados d)
     {
         var ordem = OrdemColunas;
+        if (_colsCache is not null && ReferenceEquals(_colsCacheDe, d) && ReferenceEquals(_colsCacheOrdem, ordem)) return _colsCache;
+        _colsCacheDe = d; _colsCacheOrdem = ordem;
+        return _colsCache = MontarColunas(d, ordem);
+    }
+
+    private static List<AplicacaoService.Coluna> MontarColunas(AplicacaoService.Dados d, string[] ordem)
+    {
         if (ordem.Length == 0) return d.Colunas;
         var pos = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < ordem.Length; i++) pos.TryAdd(ordem[i], i);
@@ -636,7 +687,36 @@ else if (_dados is { } d)
 
     // Coluna fixa "Due" (prazo do cliente) em todas as tabelas, quando a tabela não traz a sua.
     private const int ColDue = -10;
-    private bool DueFixo(AplicacaoService.Dados d) => !d.Colunas.Any(c => OpportunityImporter.Normalizar(c.Rotulo) is "due" or "due date");
+    private AplicacaoService.Dados? _dueDe;
+    private bool _dueFixo;
+    private bool DueFixo(AplicacaoService.Dados d)
+    {
+        if (!ReferenceEquals(_dueDe, d)) { _dueDe = d; _dueFixo = !d.Colunas.Any(c => OpportunityImporter.Normalizar(c.Rotulo) is "due" or "due date"); }
+        return _dueFixo;
+    }
+
+    // Largura mínima de cada coluna, estimada uma vez pelo conteúdo da base inteira.
+    // Com as linhas desenhadas aos poucos (só as visíveis), a coluna não muda de
+    // largura conforme a rolagem. Vai no data-minw do cabeçalho; o colResize aplica.
+    private AplicacaoService.Dados? _largDe;
+    private Dictionary<int, int> _larg = new();
+    private int LarguraMin(AplicacaoService.Dados d, AplicacaoService.Coluna c)
+    {
+        if (!ReferenceEquals(_largDe, d))
+        {
+            _largDe = d;
+            _larg = new Dictionary<int, int>();
+            foreach (var col in d.Colunas)
+            {
+                var max = 1;
+                if (col.Indice == d.IndiceValor) max = d.Linhas.Count == 0 ? 8 : d.Linhas.Max(l => Fmt.Brl(l.ValorBrl).Length);
+                else foreach (var l in d.Linhas) { var n = l.Valores[col.Indice]?.Length ?? 0; if (n > max) max = n; }
+                var cab = (col.Rotulo ?? "").Length * 8 + 30;      // cabeçalho em maiúsculas, com folga para a seta
+                _larg[col.Indice] = Math.Max(cab, Math.Min(max, 60) * 7 + 26);
+            }
+        }
+        return _larg.TryGetValue(c.Indice, out var px) ? px : 80;
+    }
 
     private List<AplicacaoService.Linha> Ordenar(string tabela, List<AplicacaoService.Linha> rows)
     {
@@ -680,62 +760,70 @@ else if (_dados is { } d)
 
     // Cabeçalhos: arrastar move a coluna; a borda direita ajusta a largura (guardada no
     // navegador, a mesma para todas as tabelas da tela); clicar numa coluna de data ordena.
+    //
+    // Desempenho: só as linhas visíveis são desenhadas (Virtualize). Com milhares
+    // de propostas, desenhar todas punha centenas de milhares de elementos na
+    // página e cada clique, filtro ou rolagem travava.
     private RenderFragment TabelaCore(string id, AplicacaoService.Dados d, List<AplicacaoService.Linha> rows, string altura,
-                                  string? colunaExtra, Func<AplicacaoService.Linha, string>? extra, string classeLinha) =>
-        @<div class="table-wrap tbl-compact" style="max-height:@altura;overflow:auto">
+                                  string? colunaExtra, Func<AplicacaoService.Linha, string>? extra, string classeLinha)
+    {
+        var cols = Colunas(d);
+        var due = DueFixo(d);
+        var datas = ColunasData(d);
+        RenderFragment<AplicacaoService.Linha> linha = l =>
+                    @<tr class="clickable @classeLinha" title="Dois cliques abrem a proposta" @ondblclick="() => _detalhe = l">
+                        <td class="center"><span class="setor-tag setor-@l.Origem.ToLower()">@l.Origem</span></td>
+                        @if (extra is not null) { <td class="right num col-strong">@extra(l)</td> }
+                        @if (due) { <td class="nowrap">@(l.Due is { } du ? du.ToString("dd/MM/yyyy") : "—")</td> }
+                        @foreach (var c in cols)
+                        {
+                            if (c.Indice == d.IndiceValor)
+                            {
+                                <td class="right num">@Fmt.Brl(l.ValorBrl)</td>
+                            }
+                            else
+                            {
+                                <td>@(string.IsNullOrWhiteSpace(l.Valores[c.Indice]) ? "—" : l.Valores[c.Indice])</td>
+                            }
+                        }
+                    </tr>;
+        return @<div class="table-wrap tbl-compact" style="max-height:@altura;overflow:auto">
             <table class="grid-tbl" data-rsz="@ChaveColunas">
                 <thead>
                     <tr id="apl-th-@id" class="th-drag">
-                        <th class="center" data-rk="_origem">Origem<span class="col-rsz" title="Arraste para ajustar a largura · duplo clique volta ao automático"></span></th>
-                        @if (colunaExtra is not null) { <th class="right" data-rk="_extra">@colunaExtra<span class="col-rsz" title="Arraste para ajustar a largura · duplo clique volta ao automático"></span></th> }
-                        @if (DueFixo(d))
+                        <th class="center" data-rk="_origem" data-minw="76">Origem<span class="col-rsz" title="Arraste para ajustar a largura · duplo clique volta ao automático"></span></th>
+                        @if (colunaExtra is not null) { <th class="right" data-rk="_extra" data-minw="@((colunaExtra.Length * 8) + 30)">@colunaExtra<span class="col-rsz" title="Arraste para ajustar a largura · duplo clique volta ao automático"></span></th> }
+                        @if (due)
                         {
-                            <th class="th-sort nowrap @(_ordem.TryGetValue(id, out var od) && od.Col == ColDue ? "sorted" : "")" data-rk="_due"
+                            <th class="th-sort nowrap @(_ordem.TryGetValue(id, out var od) && od.Col == ColDue ? "sorted" : "")" data-rk="_due" data-minw="104"
                                 title="Due — prazo do cliente · clique para ordenar (crescente / decrescente)" @onclick="() => OrdenarPor(id, ColDue)">Due<span class="sort-ic">@SetaOrdem(id, ColDue)</span><span class="col-rsz" title="Arraste para ajustar a largura · duplo clique volta ao automático"></span></th>
                         }
-                        @foreach (var c in Colunas(d))
+                        @foreach (var c in cols)
                         {
                             var col = c.Indice;
-                            if (ColunasData(d).Contains(col))
+                            if (datas.Contains(col))
                             {
-                                <th class="th-sort @(_ordem.TryGetValue(id, out var oo) && oo.Col == col ? "sorted" : "")" draggable="true" data-key="@c.Letra"
+                                <th class="th-sort @(_ordem.TryGetValue(id, out var oo) && oo.Col == col ? "sorted" : "")" draggable="true" data-key="@c.Letra" data-minw="@LarguraMin(d, c)"
                                     title="@c.Rotulo (@c.Origem) — clique para ordenar por data (crescente / decrescente) · arraste para mover"
                                     @onclick="() => OrdenarPor(id, col)">@c.Rotulo<span class="sort-ic">@SetaOrdem(id, col)</span><span class="col-rsz" title="Arraste para ajustar a largura · duplo clique volta ao automático"></span></th>
                             }
                             else
                             {
-                                <th class="@(c.Indice == d.IndiceValor ? "right" : "")" draggable="true" data-key="@c.Letra" title="@c.Rotulo (@c.Origem) — arraste para mover a coluna">@c.Rotulo<span class="col-rsz" title="Arraste para ajustar a largura · duplo clique volta ao automático"></span></th>
+                                <th class="@(c.Indice == d.IndiceValor ? "right" : "")" draggable="true" data-key="@c.Letra" data-minw="@LarguraMin(d, c)" title="@c.Rotulo (@c.Origem) — arraste para mover a coluna">@c.Rotulo<span class="col-rsz" title="Arraste para ajustar a largura · duplo clique volta ao automático"></span></th>
                             }
                         }
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach (var l in rows)
-                    {
-                        <tr class="clickable @classeLinha" title="Dois cliques abrem a proposta" @ondblclick="() => _detalhe = l">
-                            <td class="center"><span class="setor-tag setor-@l.Origem.ToLower()">@l.Origem</span></td>
-                            @if (extra is not null) { <td class="right num col-strong">@extra(l)</td> }
-                            @if (DueFixo(d)) { <td class="nowrap">@(l.Due is { } du ? du.ToString("dd/MM/yyyy") : "—")</td> }
-                            @foreach (var c in Colunas(d))
-                            {
-                                if (c.Indice == d.IndiceValor)
-                                {
-                                    <td class="right num">@Fmt.Brl(l.ValorBrl)</td>
-                                }
-                                else
-                                {
-                                    <td>@(string.IsNullOrWhiteSpace(l.Valores[c.Indice]) ? "—" : l.Valores[c.Indice])</td>
-                                }
-                            }
-                        </tr>
-                    }
+                    <Virtualize Items="rows" ItemContent="linha" ItemSize="31" OverscanCount="25" SpacerElement="tr" />
                     @if (rows.Count == 0)
                     {
-                        <tr><td colspan="@(d.Colunas.Count + (colunaExtra is not null ? 2 : 1) + (DueFixo(d) ? 1 : 0))" class="empty">Nenhuma linha no recorte.</td></tr>
+                        <tr><td colspan="@(d.Colunas.Count + (colunaExtra is not null ? 2 : 1) + (due ? 1 : 0))" class="empty">Nenhuma linha no recorte.</td></tr>
                     }
                 </tbody>
             </table>
         </div>;
+    }
 
     // ---- agrupamentos ---------------------------------------------------------
     private sealed record Fatia(string Rotulo, double Valor, string Extra = "");
@@ -1180,6 +1268,18 @@ else if (_dados is { } d)
         _triDesfazer = null; _triAviso = null;
     }
 
+    // Começar/terminar o arraste não muda nada na tela (o destaque é do app.js):
+    // sem redesenhar a página, o arraste começa na hora.
+    private bool _pularRender;
+    private void ComecouArraste(string chave) { _arrastando = chave; _pularRender = true; }
+    private void TerminouArraste() { _arrastando = null; _pularRender = true; }
+    protected override bool ShouldRender()
+    {
+        if (!_pularRender) return true;
+        _pularRender = false;
+        return false;
+    }
+
     private void Soltar(bool vendedor, List<AplicacaoService.Linha> todas)
     {
         var chave = _arrastando;
@@ -1238,7 +1338,7 @@ else if (_dados is { } d)
             }
             else
             {
-                <div class="tri-board @(_arrastando is not null ? "arrastando" : "")">
+                <div class="tri-board">
                     @* ---- coluna: atraso do aplicador ---- *@
                     <section class="tri-lane tri-apl" data-tri-zone="apl"
                              @ondragover:preventDefault="true" @ondrop="() => Soltar(false, todas)">
@@ -1263,7 +1363,7 @@ else if (_dados is { } d)
                             </div>
                         }
                         <div class="tri-list">
-                            @foreach (var x in aplVis) { @Cartao(x.L, x.Dias, false, hoje) }
+                            <Virtualize Items="aplVis" ItemContent="@(x => Cartao(x.L, x.Dias, false, hoje))" ItemSize="140" OverscanCount="6" />
                             @if (aplVis.Count == 0)
                             {
                                 <div class="tri-vazio">@Icons.Svg("check")<span>@(totalApl == 0 ? "Nenhuma atrasada na conta do aplicador." : "Nada com esse filtro.")</span></div>
@@ -1299,7 +1399,7 @@ else if (_dados is { } d)
                             </div>
                         }
                         <div class="tri-list">
-                            @foreach (var x in venVis) { @Cartao(x.L, x.Dias, true, hoje) }
+                            <Virtualize Items="venVis" ItemContent="@(x => Cartao(x.L, x.Dias, true, hoje))" ItemSize="170" OverscanCount="6" />
                             @if (totalVen == 0)
                             {
                                 <div class="tri-alvo">
@@ -1346,7 +1446,7 @@ else if (_dados is { } d)
                     <section class="tris-col tri-apl" data-tri-zone="apl" @ondragover:preventDefault="true" @ondrop="() => Soltar(false, todas)">
                         <header class="tris-h">@Icons.Svg("tool")<b>Atraso do aplicador</b><span class="tri-count">@apl.Count</span></header>
                         <div class="tris-list">
-                            @foreach (var x in apl) { @LinhaSimples(x.L, x.Dias, false) }
+                            <Virtualize Items="apl" ItemContent="@(x => LinhaSimples(x.L, x.Dias, false))" ItemSize="38" OverscanCount="12" />
                             @if (apl.Count == 0) { <div class="tri-vazio">@Icons.Svg("check")<span>Nenhuma atrasada na conta do aplicador.</span></div> }
                         </div>
                         <div class="tri-drop-hint">@Icons.Svg("arrow-left")Solte aqui para voltar ao aplicador</div>
@@ -1354,7 +1454,7 @@ else if (_dados is { } d)
                     <section class="tris-col tri-ven" data-tri-zone="ven" @ondragover:preventDefault="true" @ondrop="() => Soltar(true, todas)">
                         <header class="tris-h">@Icons.Svg("user")<b>Atraso do vendedor</b><span class="tri-count">@ven.Count</span></header>
                         <div class="tris-list">
-                            @foreach (var x in ven) { @LinhaSimples(x.L, x.Dias, true) }
+                            <Virtualize Items="ven" ItemContent="@(x => LinhaSimples(x.L, x.Dias, true))" ItemSize="38" OverscanCount="12" />
                             @if (ven.Count == 0) { <div class="tris-alvo">@Icons.Svg("grip")<span>Arraste para cá as atrasadas por causa do vendedor</span></div> }
                         </div>
                         <div class="tri-drop-hint">@Icons.Svg("arrow-right")Solte aqui: atraso do vendedor</div>
@@ -1368,9 +1468,9 @@ else if (_dados is { } d)
     {
         var chave = AtrasoVendedorRepository.Chave(l);
         var planta = PlantaDe(l);
-        return @<div class="tris-row @Severidade(dias) @(_arrastando == chave ? "tri-ghost" : "")" draggable="@(_organizando ? "false" : "true")" data-tri-card="@chave"
+        return @<div class="tris-row @Severidade(dias)" @key="chave" draggable="@(_organizando ? "false" : "true")" data-tri-card="@chave"
                      title="Arraste para a outra lista · dois cliques abrem a proposta"
-                     @ondragstart="() => _arrastando = chave" @ondragend="() => _arrastando = null" @ondblclick="() => _detalhe = l">
+                     @ondragstart="() => ComecouArraste(chave)" @ondragend="TerminouArraste" @ondblclick="() => _detalhe = l">
             <span class="tri-grip">@Icons.Svg("grip")</span>
             <span class="setor-tag setor-@l.Origem.ToLower()">@l.Origem</span>
             <b class="tri-num">@Traco(l.Chave)</b>
@@ -1393,9 +1493,9 @@ else if (_dados is { } d)
         var chave = AtrasoVendedorRepository.Chave(l);
         var marca = vendedor ? MarcaDe(l) : null;
         var planta = PlantaDe(l);
-        return @<article class="tri-card @Severidade(dias) @(_arrastando == chave ? "tri-ghost" : "")" draggable="@(_organizando ? "false" : "true")" data-tri-card="@chave"
+        return @<article class="tri-card @Severidade(dias)" @key="chave" draggable="@(_organizando ? "false" : "true")" data-tri-card="@chave"
                          title="Arraste para a outra coluna · dois cliques abrem a proposta"
-                         @ondragstart="() => _arrastando = chave" @ondragend="() => _arrastando = null" @ondblclick="() => _detalhe = l">
+                         @ondragstart="() => ComecouArraste(chave)" @ondragend="TerminouArraste" @ondblclick="() => _detalhe = l">
             <div class="tri-card-top">
                 <span class="tri-grip">@Icons.Svg("grip")</span>
                 <span class="setor-tag setor-@l.Origem.ToLower()">@l.Origem</span>

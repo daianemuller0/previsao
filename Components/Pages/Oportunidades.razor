@@ -123,7 +123,8 @@
         <button class="icon-btn" style="margin-left:auto" @onclick='() => _criadaMsg = ""'>@Icons.Svg("x")</button>
     </div>
 }
-<OpportunityTable Rows="Rows" EmptyText="Nenhuma oportunidade encontrada." OnChanged="Reload" OnAbrirDetalhe="GuardarFiltros" />
+@* Rolagem dentro da tabela (cabeçalho sempre visível): é o que permite desenhar só as linhas visíveis. *@
+<OpportunityTable Rows="Rows" EmptyText="Nenhuma oportunidade encontrada." OnChanged="Reload" OnAbrirDetalhe="GuardarFiltros" Style="max-height:calc(100vh - 200px);overflow:auto" />
 
 @* ---- Desindicar em massa: limpa a flag "Indicada" de todas ---- *@
 @if (_unind)

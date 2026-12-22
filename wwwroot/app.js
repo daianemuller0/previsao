@@ -1254,6 +1254,8 @@ window.colResize = (function () {
     const gravar = (chave, obj) => { try { localStorage.setItem('colw:' + chave, JSON.stringify(obj)); } catch { } };
     const idCol = (th) => th.getAttribute('data-key') || th.getAttribute('data-rk') || '';
     const fixar = (th, px) => { th.style.width = px + 'px'; th.style.minWidth = px + 'px'; th.style.maxWidth = px + 'px'; };
+    // "Automática" = a largura mínima estimada pelo servidor (data-minw), quando houver.
+    const auto = (th) => { th.style.width = th.style.maxWidth = ''; th.style.minWidth = th.getAttribute('data-minw') ? th.getAttribute('data-minw') + 'px' : ''; };
     let ativo = null;
 
     document.addEventListener('mousedown', (e) => {
@@ -1290,7 +1292,7 @@ window.colResize = (function () {
         if (!h) return;
         // duplo clique no puxador: volta a coluna à largura automática
         const th = h.closest('th'), tabela = h.closest('table');
-        th.style.width = th.style.minWidth = th.style.maxWidth = '';
+        auto(th);
         const chave = tabela && tabela.getAttribute('data-rsz');
         if (chave) { const m = ler(chave); delete m[idCol(th)]; gravar(chave, m); }
         e.stopPropagation();
@@ -1301,13 +1303,13 @@ window.colResize = (function () {
         apply: function () {
             document.querySelectorAll('table[data-rsz]').forEach(t => {
                 const m = ler(t.getAttribute('data-rsz'));
-                t.querySelectorAll('thead th').forEach(th => { const px = m[idCol(th)]; if (px) fixar(th, px); });
+                t.querySelectorAll('thead th').forEach(th => { const px = m[idCol(th)]; if (px) fixar(th, px); else if (!th.style.width) auto(th); });
             });
         },
         /** Esquece as larguras de uma chave (todas as colunas voltam ao automático). */
         reset: function (chave) {
             try { localStorage.removeItem('colw:' + chave); } catch { }
-            document.querySelectorAll('table[data-rsz="' + chave + '"] thead th').forEach(th => { th.style.width = th.style.minWidth = th.style.maxWidth = ''; });
+            document.querySelectorAll('table[data-rsz="' + chave + '"] thead th').forEach(auto);
         }
     };
 })();
@@ -1324,6 +1326,7 @@ window.colResize = (function () {
     function limpar() {
         origem = null;
         document.body.classList.remove('tri-arrastando');
+        document.querySelectorAll('.tri-ghost').forEach(x => x.classList.remove('tri-ghost'));
         document.querySelectorAll('.tri-over').forEach(x => x.classList.remove('tri-over'));
     }
     document.addEventListener('dragstart', e => {
@@ -1331,6 +1334,7 @@ window.colResize = (function () {
         if (!c) return;
         try { e.dataTransfer.setData('text/plain', c.getAttribute('data-tri-card') || ''); e.dataTransfer.effectAllowed = 'move'; } catch (_) { }
         origem = c.closest('[data-tri-zone]');
+        c.classList.add('tri-ghost');
         document.body.classList.add('tri-arrastando');
     });
     document.addEventListener('dragover', e => {
@@ -1345,3 +1349,38 @@ window.colResize = (function () {
     document.addEventListener('drop', limpar);
     document.addEventListener('dragend', limpar);
 })();
+
+
+// ---------------------------------------------------------------------------
+// Tabelas com linhas desenhadas aos poucos (Virtualize): no layout automático,
+// a largura de cada coluna depende das linhas que estão na tela, e ela mudaria
+// a cada rolagem. Aqui a largura já vista vira a mínima da coluna (por chave
+// do cabeçalho), então a coluna só cresce, nunca encolhe enquanto se rola.
+// ---------------------------------------------------------------------------
+window.appTravaLarguras = function (wrapId) {
+    const w = document.getElementById(wrapId);
+    if (!w) return;
+    function travar() {
+        const t = w.querySelector('table');
+        if (!t) return;
+        const m = t.__lw || (t.__lw = {});
+        t.querySelectorAll('thead th').forEach((th, i) => {
+            const k = th.getAttribute('data-key') || ('#' + i);
+            if (th.style.width) return;                      // largura escolhida pela pessoa
+            const atual = th.getBoundingClientRect().width;
+            if (atual > (m[k] || 0)) m[k] = Math.ceil(atual);
+            th.style.minWidth = m[k] + 'px';
+        });
+    }
+    travar();
+    // As linhas novas chegam com a rolagem (sem passar pelo componente pai).
+    if (!w.__lwScroll) {
+        let pend = false;
+        w.__lwScroll = true;
+        w.addEventListener('scroll', () => {
+            if (pend) return;
+            pend = true;
+            setTimeout(() => { pend = false; travar(); }, 200);
+        }, { passive: true });
+    }
+};

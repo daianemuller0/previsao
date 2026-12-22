@@ -40,9 +40,10 @@
             </tr>
         </thead>
         <tbody>
-            @foreach (var o in Rows)
-            {
-                var q = o.ExpectedDateValue is { } dt ? $"Q{Fmt.QuarterOf(dt.Month)} {dt.Year}" : "—";
+            @* Só as linhas visíveis são desenhadas (Virtualize): com milhares de
+               oportunidades, desenhar todas travava a rolagem e cada clique. *@
+            <Virtualize Items="Rows" Context="o" ItemSize="40" OverscanCount="20" SpacerElement="tr">
+                @{ var q = o.ExpectedDateValue is { } dt ? $"Q{Fmt.QuarterOf(dt.Month)} {dt.Year}" : "—"; }
                 @* Duplo clique, não clique simples: um toque errado na lista tirava
                    a pessoa da tela e levava embora o recorte que ela montou. *@
                 <tr class="clickable @(o.IndicadaValue ? "row-ind" : "") @(Sim(o.Otp) ? "row-otp" : "") @(o.PerdidaValue ? "row-perdida" : "")"
@@ -115,7 +116,7 @@
                         }
                     }
                 </tr>
-            }
+            </Virtualize>
             @if (Rows.Count == 0)
             {
                 <tr><td colspan="@(Visiveis.Count + 1)" class="empty">@(Ingles && EmptyText == EmptyPadrao ? "No opportunities in this selection." : EmptyText)</td></tr>
@@ -472,6 +473,8 @@
         // A cada render: o número de colunas pode ter mudado e a régua precisa
         // acompanhar a largura nova da tabela.
         try { await JS.InvokeVoidAsync("appRolagemTopo", RolaId, WrapId); } catch { }
+        // Linhas desenhadas aos poucos: a coluna não encolhe ao rolar (só cresce).
+        try { await JS.InvokeVoidAsync("appTravaLarguras", WrapId); } catch { }
     }
 
     public void Dispose() => _ref?.Dispose();
