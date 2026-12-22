@@ -3771,3 +3771,43 @@ tr.row-vendedor:hover { background: #fdefd6; }
     .tri-passos { grid-template-columns: 1fr 1fr; }
     .tri-board, .tris-board { grid-template-columns: 1fr; }
 }
+
+
+/* ==========================================================================
+   Personalizar a página (Visão Executiva, Aplicação › Desempenho)
+   ========================================================================== */
+.pz-wrap { position: fixed; inset: 0; z-index: 1000; }
+.pz-fundo { position: absolute; inset: 0; background: rgba(13, 35, 64, .18); animation: pz-fade .15s ease; }
+.pz { position: absolute; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); background: var(--panel); box-shadow: var(--shadow-lg); display: flex; flex-direction: column; animation: pz-in .2s ease; }
+.pz-h { display: flex; align-items: flex-start; gap: 12px; padding: 18px 18px 12px; border-bottom: 1px solid var(--border); }
+.pz-h div { flex: 1; }
+.pz-h b { display: block; font-size: 16px; color: var(--primary); }
+.pz-h small { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); }
+.pz-x { border: 0; background: transparent; font-size: 16px; color: var(--muted); cursor: pointer; padding: 4px 6px; border-radius: 6px; }
+.pz-x:hover { background: var(--panel-2); color: var(--text); }
+.pz-dica { margin: 10px 18px 4px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--info-bg); color: var(--info); font-size: 11.5px; line-height: 1.5; }
+.pz-lista { list-style: none; margin: 0; padding: 8px 12px 12px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 5px; }
+.pz-item { display: flex; align-items: center; gap: 6px; padding: 7px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); font-size: 12.5px; transition: background .12s, box-shadow .12s, opacity .12s; }
+.pz-item:hover { box-shadow: var(--shadow-sm); border-color: var(--border-strong); }
+.pz-item.pz-sec { background: var(--panel-2); font-weight: 700; color: var(--primary); margin-top: 6px; }
+.pz-item.pz-off { opacity: .5; }
+.pz-item.pz-off .pz-nome { text-decoration: line-through; }
+.pz-item.pz-drag { opacity: .4; }
+.pz-item.pz-antes { box-shadow: inset 0 3px 0 var(--primary); }
+.pz-item.pz-depois { box-shadow: inset 0 -3px 0 var(--primary); }
+.pz-grip { cursor: grab; color: var(--muted-2); font-size: 15px; padding: 0 2px; user-select: none; }
+.pz-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.pz-sec .pz-nome { color: var(--primary); }
+.pz-larg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 7px; overflow: hidden; }
+.pz-larg button { border: 0; background: var(--panel); color: var(--muted); font-size: 12px; font-weight: 700; width: 26px; height: 24px; cursor: pointer; }
+.pz-larg button + button { border-left: 1px solid var(--border-strong); }
+.pz-larg button.on { background: var(--primary); color: #fff; }
+.pz-b { border: 1px solid transparent; background: transparent; color: var(--muted); width: 26px; height: 26px; border-radius: 6px; cursor: pointer; font-size: 11px; display: grid; place-items: center; }
+.pz-b:hover:not(:disabled) { background: var(--panel-2); border-color: var(--border); color: var(--primary); }
+.pz-b:disabled { opacity: .3; cursor: default; }
+.pz-olho { font-size: 14px; }
+.pz-f { display: flex; justify-content: space-between; gap: 10px; padding: 12px 18px; border-top: 1px solid var(--border); }
+/* o gráfico correspondente acende na página ao passar o mouse na lista */
+.exec-board [data-pnl].pz-alvo { outline: 3px solid rgba(0, 122, 158, .45); outline-offset: 3px; border-radius: var(--radius); }
+@keyframes pz-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes pz-fade { from { opacity: 0; } to { opacity: 1; } }

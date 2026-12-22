@@ -26,12 +26,8 @@
         }
         else if (_aba == "desempenho")
         {
-            @* Montar a página: arrastar os painéis e escolher a largura (duplo clique). *@
-            <button class="btn-ghost @(_organizando ? "active" : "")" title="Arrastar os painéis para montar a página do seu jeito · duplo clique num painel alterna a largura" @onclick="AlternarOrganizar">@Icons.Svg("layers")@(_organizando ? "Concluir" : "Organizar")</button>
-            @if (_organizando)
-            {
-                <button class="btn-ghost" title="Voltar à disposição original dos painéis" @onclick="RestaurarLayout">@Icons.Svg("history")Restaurar padrão</button>
-            }
+            @* Personalizar: painel lateral para mudar a ordem, a largura e ocultar gráficos (por usuário). *@
+            <button class="btn-ghost" title="Mudar a ordem, a largura e o que aparece nesta página · só para você" @onclick="Personalizar">@Icons.Svg("layers")Personalizar</button>
         }
     </div>
 </div>
@@ -470,6 +466,11 @@ else if (_dados is { } d)
     // O mapa chama estes ao clicar num país; aqui não há filtro cruzado.
     [JSInvokable] public Task ApplyCrossFilter(string dim, string val) => Task.CompletedTask;
     [JSInvokable] public Task ClearAllFilters() => Task.CompletedTask;
+
+    private async Task Personalizar()
+    {
+        try { await JS.InvokeVoidAsync("appLayout.personalizar", _ref); } catch { }
+    }
 
     private async Task AlternarOrganizar()
     {
