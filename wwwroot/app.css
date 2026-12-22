@@ -3730,9 +3730,44 @@ body.tri-arrastando .tri-card:not(.tri-ghost) { pointer-events: none; }
 .tri-apl.tri-over { background: #f3f8fd; }
 .tri-lane.tri-over .tri-drop-hint { display: inline-flex; animation: tri-in .15s ease; }
 
+/* Versão simples (Desempenho): duas listas, uma linha por proposta */
+.tris { display: flex; flex-direction: column; gap: 10px; }
+.tris-board { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.tris-col { position: relative; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel-2); transition: box-shadow .15s, background .15s; }
+.tris-h { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.tris-h svg { width: 15px; height: 15px; }
+.tri-apl .tris-h { color: var(--primary); }
+.tri-ven .tris-h { color: #9a5b00; }
+.tris-h b { flex: 1; color: var(--text); }
+.tris-list { display: flex; flex-direction: column; max-height: 420px; min-height: 120px; overflow-y: auto; padding: 6px; gap: 4px; }
+.tris-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--muted-2); border-radius: var(--radius-xs); font-size: 12px; cursor: grab; transition: box-shadow .12s, opacity .12s; }
+.tris-row:hover { box-shadow: var(--shadow-sm); }
+.tris-row.sev1 { border-left-color: #e0a800; }
+.tris-row.sev2 { border-left-color: #e07b00; }
+.tris-row.sev3 { border-left-color: var(--neg); }
+.tris-row.tri-ghost { opacity: .45; }
+.tris-row .tri-num { flex: 0 1 auto; max-width: 190px; }
+.tris-cli { flex: 1; min-width: 0; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tris-pes { flex: 0 1 130px; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tris-row .tri-dias { padding: 1px 7px; font-size: 11.5px; }
+.tris-move { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; border: 1px solid #f0d199; background: #fff7e8; color: #9a5b00; cursor: pointer; }
+.tris-move svg { width: 13px; height: 13px; }
+.tris-move:hover { background: #c77700; border-color: #c77700; color: #fff; }
+.tris-move.volta { border-color: #c9dbef; background: #eef4fb; color: var(--primary); }
+.tris-move.volta:hover { background: var(--primary); border-color: var(--primary); color: #fff; }
+.tris-alvo { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 100px; border: 2px dashed #f0d199; border-radius: var(--radius-xs); color: #9a5b00; font-size: 12.5px; font-weight: 600; text-align: center; padding: 12px; }
+.tris-alvo svg { width: 16px; height: 16px; }
+body.tri-arrastando .tris-col { border-style: dashed; }
+body.tri-arrastando .tris-row:not(.tri-ghost) { pointer-events: none; }
+.tris-col.tri-over { box-shadow: 0 0 0 3px rgba(0, 71, 133, .14); }
+.tris-col.tri-ven.tri-over { background: #fffaf0; box-shadow: 0 0 0 3px rgba(199, 119, 0, .18); }
+.tris-col.tri-over .tri-drop-hint { display: inline-flex; }
+tr.row-vendedor { background: #fff8ec; }
+tr.row-vendedor:hover { background: #fdefd6; }
+
 @keyframes tri-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
 @media (max-width: 1100px) {
     .tri-passos { grid-template-columns: 1fr 1fr; }
-    .tri-board { grid-template-columns: 1fr; }
+    .tri-board, .tris-board { grid-template-columns: 1fr; }
 }

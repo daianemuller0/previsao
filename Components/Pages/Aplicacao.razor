@@ -24,7 +24,7 @@
         {
             <button class="btn-ghost" title="Exportar a tabela (com os filtros da tela) para Excel" disabled="@(_dados is null || Linhas.Count == 0)" @onclick="Exportar">@Icons.Svg("download")Exportar Excel</button>
         }
-        else
+        else if (_aba == "desempenho")
         {
             @* Montar a página: arrastar os painéis e escolher a largura (duplo clique). *@
             <button class="btn-ghost @(_organizando ? "active" : "")" title="Arrastar os painéis para montar a página do seu jeito · duplo clique num painel alterna a largura" @onclick="AlternarOrganizar">@Icons.Svg("layers")@(_organizando ? "Concluir" : "Organizar")</button>
@@ -39,6 +39,7 @@
 <div class="tabs">
     <button class="tab @(_aba == "dados" ? "active" : "")" @onclick='() => TrocarAba("dados")'>Tabela de dados @if (_dados is not null) { <span class="tab-badge">@_dados.Linhas.Count</span> }</button>
     <button class="tab @(_aba == "desempenho" ? "active" : "")" @onclick='() => TrocarAba("desempenho")'>Desempenho</button>
+    <button class="tab @(_aba == "controle" ? "active" : "")" @onclick='() => TrocarAba("controle")'>Controle @if (_dados is not null) { var nAtr = Linhas.Count(Atrasada); if (nAtr > 0) { <span class="tab-badge">@nAtr</span> } }</button>
 </div>
 
 @if (_lendo && _dados is null)
@@ -122,6 +123,19 @@ else if (_dados is { } d)
     {
         @Tabela("dados", d, Linhas, "70vh")
     }
+    else if (_aba == "controle")
+    {
+        @* Controle das atrasadas: o quadro completo (cartões, motivo, filtros por pessoa).
+           A mesma marcação do Desempenho — mover aqui muda lá, e vice-versa. *@
+        var hojeC = DateTime.Today;
+        var atrasC = Linhas.Where(Atrasada).Select(l => (L: l, Dias: (hojeC - l.Due!.Value).Days)).OrderByDescending(x => x.Dias).ToList();
+        <div class="panel">
+            <div class="panel-head">
+                <div class="panel-title">Controle das propostas atrasadas <span class="hint">de quem é o atraso: aplicador ou vendedor · @atrasC.Count atrasada(s) · os filtros acima valem aqui também</span></div>
+            </div>
+            @RenderTriagem(atrasC)
+        </div>
+    }
     else
     {
         var rows = Linhas;
@@ -152,14 +166,15 @@ else if (_dados is { } d)
                 </div>
             </div>
 
-            @* Triagem: de quem é o atraso? Arrastar o cartão entre as colunas. *@
+            @* Triagem simples: arrastar a linha entre as duas listas. O quadro completo fica na sub-aba Controle. *@
             <div class="c12" data-pnl="triagem">
                 <div class="panel">
                     <div class="panel-head">
-                        <div class="panel-title">Triagem das propostas atrasadas <span class="hint">de quem é o atraso: aplicador ou vendedor · @atrasadas.Count atrasada(s)</span></div>
+                        <div class="panel-title">Atraso do aplicador × atraso do vendedor <span class="hint">arraste a linha para a outra lista · @atrasadas.Count atrasada(s)</span></div>
+                        <button class="btn-ghost sm" title="Abrir o controle completo (motivo, filtros, busca)" @onclick='() => TrocarAba("controle")'><span>Abrir no Controle</span>@Icons.Svg("arrow-right")</button>
                         <TelaCheia />
                     </div>
-                    @RenderTriagem(atrasadas)
+                    @RenderTriagemLista(atrasadas)
                 </div>
             </div>
 
@@ -178,6 +193,25 @@ else if (_dados is { } d)
                     {
                         @* As mesmas colunas da Tabela de dados, com os dias de atraso na frente. *@
                         @Tabela("atrasadas", d, atrasAplic.Select(x => x.L).ToList(), "480px", "Dias de atraso", l => (hoje - l.Due!.Value).Days.ToString(), "row-perdida")
+                    }
+                </div>
+            </div>
+
+            <div class="c12" data-pnl="atrasadas-vendedor">
+                <div class="panel">
+                    <div class="panel-head">
+                        <div class="panel-title">Propostas atrasadas · vendedor <span class="hint">as que foram arrastadas para Atraso do vendedor · @atrasVend.Count</span></div>
+                        <button class="btn-ghost sm" title="Exportar as atrasadas do vendedor para Excel" disabled="@(atrasVend.Count == 0)"
+                                @onclick='() => ExportarLista(atrasVend.Select(x => x.L).ToList(), "propostas_atrasadas_vendedor", "Dias de atraso", l => (hoje - l.Due!.Value).Days.ToString(), ColunasMarca)'>@Icons.Svg("download")Exportar Excel</button>
+                        <TelaCheia />
+                    </div>
+                    @if (atrasVend.Count == 0)
+                    {
+                        <div class="empty">Nenhuma proposta na conta do vendedor. Arraste na lista acima ou use a sub-aba Controle.</div>
+                    }
+                    else
+                    {
+                        @Tabela("atrasvend", d, atrasVend.Select(x => x.L).ToList(), "480px", "Dias de atraso", l => (hoje - l.Due!.Value).Days.ToString(), "row-vendedor")
                     }
                 </div>
             </div>
@@ -541,7 +575,7 @@ else if (_dados is { } d)
     // Uma ordem só, por usuário, para a Tabela de dados e as listas de atrasadas,
     // pendentes e propostas do recorte; guardada por letra da coluna (NB).
     private const string ChaveColunas = "aplicacao";
-    private static readonly string[] TabelasIds = { "dados", "atrasadas", "pendentes", "lista" };
+    private static readonly string[] TabelasIds = { "dados", "atrasadas", "atrasvend", "pendentes", "lista" };
     private string[] _ordemColunas = Array.Empty<string>();
     private int _ordemVersao = -1;
 
@@ -1078,6 +1112,14 @@ else if (_dados is { } d)
     private string? _triAviso;                   // última ação, com "desfazer"
     private (string Id, AtrasoVendedorRepository.Marca? Antes)? _triDesfazer;
 
+    // Colunas a mais na exportação das atrasadas do vendedor.
+    private (string Titulo, Func<AplicacaoService.Linha, string> Valor)[] ColunasMarca => new (string, Func<AplicacaoService.Linha, string>)[]
+    {
+        ("Motivo", l => MarcaDe(l)?.Motivo ?? ""),
+        ("Movida por", l => MarcaDe(l)?.Por ?? ""),
+        ("Movida em", l => MarcaDe(l)?.Em is { } em ? em.ToString("dd/MM/yyyy HH:mm") : ""),
+    };
+
     private AtrasoVendedorRepository.Marca? MarcaDe(AplicacaoService.Linha l) =>
         _marcas.TryGetValue(AtrasoVendedorRepository.Chave(l), out var m) ? m : null;
     private bool DoVendedor(AplicacaoService.Linha l) => MarcaDe(l) is not null;
@@ -1238,7 +1280,7 @@ else if (_dados is { } d)
                             <span class="tri-count">@totalVen</span>
                             <button class="btn-ghost sm" title="Exportar as atrasadas do vendedor para Excel" disabled="@(ven.Count == 0)"
                                     @onclick='() => ExportarLista(ven.Select(v => v.L).ToList(), "propostas_atrasadas_vendedor", "Dias de atraso", l => (hoje - l.Due!.Value).Days.ToString(),
-                                        new (string, Func<AplicacaoService.Linha, string>)[] { ("Motivo", l => MarcaDe(l)?.Motivo ?? ""), ("Movida por", l => MarcaDe(l)?.Por ?? ""), ("Movida em", l => MarcaDe(l)?.Em is { } em ? em.ToString("dd/MM/yyyy HH:mm") : "") })'>@Icons.Svg("download")Excel</button>
+                                        ColunasMarca)'>@Icons.Svg("download")Excel</button>
                         </header>
                         <div class="tri-kpis">
                             <span><b>@(ven.Count > 0 ? Math.Round(ven.Average(x => x.Dias)).ToString("0") : "—")</b> dias em média</span>
@@ -1273,6 +1315,74 @@ else if (_dados is { } d)
                         <div class="tri-drop-hint">@Icons.Svg("arrow-right")Solte aqui: atraso do vendedor</div>
                     </section>
                 </div>
+            }
+        </div>;
+    }
+
+    // Versão simples para o Desempenho: duas listas lado a lado, uma linha por
+    // proposta, arrastar ou clicar na seta. Sem filtro por pessoa nem motivo
+    // (o motivo padrão entra; muda-se na sub-aba Controle).
+    private RenderFragment RenderTriagemLista(List<(AplicacaoService.Linha L, int Dias)> atrasadas)
+    {
+        var todas = atrasadas.Select(x => x.L).ToList();
+        var apl = atrasadas.Where(x => !DoVendedor(x.L)).ToList();
+        var ven = atrasadas.Where(x => DoVendedor(x.L)).ToList();
+        return @<div class="tris">
+            @if (_triAviso is not null)
+            {
+                <div class="tri-aviso">@Icons.Svg("check")<span>@_triAviso</span>
+                    <button class="btn-link" @onclick="Desfazer">Desfazer</button>
+                    <button class="tri-aviso-x" title="Fechar" @onclick="() => { _triAviso = null; _triDesfazer = null; }">@Icons.Svg("x")</button>
+                </div>
+            }
+            @if (atrasadas.Count == 0)
+            {
+                <div class="empty">Nenhuma proposta atrasada no recorte.</div>
+            }
+            else
+            {
+                <div class="tris-board">
+                    <section class="tris-col tri-apl" data-tri-zone="apl" @ondragover:preventDefault="true" @ondrop="() => Soltar(false, todas)">
+                        <header class="tris-h">@Icons.Svg("tool")<b>Atraso do aplicador</b><span class="tri-count">@apl.Count</span></header>
+                        <div class="tris-list">
+                            @foreach (var x in apl) { @LinhaSimples(x.L, x.Dias, false) }
+                            @if (apl.Count == 0) { <div class="tri-vazio">@Icons.Svg("check")<span>Nenhuma atrasada na conta do aplicador.</span></div> }
+                        </div>
+                        <div class="tri-drop-hint">@Icons.Svg("arrow-left")Solte aqui para voltar ao aplicador</div>
+                    </section>
+                    <section class="tris-col tri-ven" data-tri-zone="ven" @ondragover:preventDefault="true" @ondrop="() => Soltar(true, todas)">
+                        <header class="tris-h">@Icons.Svg("user")<b>Atraso do vendedor</b><span class="tri-count">@ven.Count</span></header>
+                        <div class="tris-list">
+                            @foreach (var x in ven) { @LinhaSimples(x.L, x.Dias, true) }
+                            @if (ven.Count == 0) { <div class="tris-alvo">@Icons.Svg("grip")<span>Arraste para cá as atrasadas por causa do vendedor</span></div> }
+                        </div>
+                        <div class="tri-drop-hint">@Icons.Svg("arrow-right")Solte aqui: atraso do vendedor</div>
+                    </section>
+                </div>
+            }
+        </div>;
+    }
+
+    private RenderFragment LinhaSimples(AplicacaoService.Linha l, int dias, bool vendedor)
+    {
+        var chave = AtrasoVendedorRepository.Chave(l);
+        var planta = PlantaDe(l);
+        return @<div class="tris-row @Severidade(dias) @(_arrastando == chave ? "tri-ghost" : "")" draggable="@(_organizando ? "false" : "true")" data-tri-card="@chave"
+                     title="Arraste para a outra lista · dois cliques abrem a proposta"
+                     @ondragstart="() => _arrastando = chave" @ondragend="() => _arrastando = null" @ondblclick="() => _detalhe = l">
+            <span class="tri-grip">@Icons.Svg("grip")</span>
+            <span class="setor-tag setor-@l.Origem.ToLower()">@l.Origem</span>
+            <b class="tri-num">@Traco(l.Chave)</b>
+            <span class="tris-cli" title="@planta">@planta</span>
+            <span class="tris-pes" title="@(vendedor ? "Vendedor" : "Aplicador")">@Traco(vendedor ? l.Vendedor : l.Aplicador)</span>
+            <span class="tri-dias" title="Dias de atraso desde o Due">@dias <small>d</small></span>
+            @if (vendedor)
+            {
+                <button class="tris-move volta" title="Voltar para Atraso do aplicador" @onclick="() => ParaAplicador(l)">@Icons.Svg("arrow-left")</button>
+            }
+            else
+            {
+                <button class="tris-move" title="Mover para Atraso do vendedor" @onclick="() => ParaVendedor(l)">@Icons.Svg("arrow-right")</button>
             }
         </div>;
     }
