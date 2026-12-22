@@ -60,6 +60,10 @@ public sealed class AplicacaoService
         public string Referencia { get; init; } = "";
         /// <summary>BU de origem intercompany (AFM: BU_IC_FR, senão BU_RFQ_IC). Vazia = sem origem IC.</summary>
         public string BuOrigem { get; init; } = "";
+        /// <summary>AFM · Credit Check Status (coluna AR). Vazio no NB.</summary>
+        public string CreditCheck { get; init; } = "";
+        /// <summary>AFM · Notes (coluna AS). Vazio no NB.</summary>
+        public string Notas { get; init; } = "";
         /// <summary>Proposta fechada no CRM (Closed, Closed Won, Closed Lost, Closed
         /// Abandoned…): fica fora de atrasadas e pendentes.</summary>
         public bool Fechada => OpportunityImporter.Normalizar(Estagio).StartsWith("closed", StringComparison.Ordinal);
@@ -197,7 +201,12 @@ public sealed class AplicacaoService
         ("Applicationtype", new[] { "applicationtype", "application type" }, "AN"),
         ("Designation",     new[] { "designation" },                     "AO"),
         ("Clientrefno",     new[] { "clientrefno", "client ref no", "clientref" }, "AP"),
+        // Pedido da área: duas colunas importantes do AFM, em destaque na tela.
+        ("Credit Check Status", new[] { "credit check status", "creditcheckstatus", "credit check" }, "AR"),
+        ("Notes",           new[] { "notes", "note", "notas" },          "AS"),
     };
+    /// <summary>Chaves (Coluna.Letra) das colunas do AFM mostradas em destaque.</summary>
+    public const string ColCreditCheck = "AFM:AR", ColNotes = "AFM:AS";
     private static readonly (string[] Titulos, string Letra) BuRfqAfm = (new[] { "bu_rfq_ic", "bu rfq ic" }, "AB");
 
     private const string ColVendedorNb = "M", ColAplicadorNb = "AD", ColValorNb = "P";
@@ -304,6 +313,10 @@ public sealed class AplicacaoService
         {
             int Onde(string[] titulos, string letra)
             {
+                // A coluna combinada (letra) vale quando o título dela confere; senão,
+                // procura pelo título (a planilha pode ter ganhado colunas no meio).
+                var naLetra = OpportunityImporter.Normalizar(planAfm.Texto(planAfm.Cab, letra));
+                if (titulos[0] != "@" && naLetra != "" && titulos.Contains(naLetra)) return Idx(letra);
                 var i = titulos[0] == "@" ? -1 : AcharCampo(planAfm, titulos, null);
                 return i >= 0 ? i : Idx(letra);
             }
@@ -316,6 +329,8 @@ public sealed class AplicacaoService
             iBuRfq = Onde(BuRfqAfm.Titulos, BuRfqAfm.Letra);
         }
         var iBuOrigem = d.Colunas.FindIndex(c => c.Rotulo == "BU de origem");
+        var iCredit = d.Colunas.FindIndex(c => c.Letra == ColCreditCheck);
+        var iNotes = d.Colunas.FindIndex(c => c.Letra == ColNotes);
 
         var pos = d.Colunas.ToDictionary(c => c.Letra, c => c.Indice, StringComparer.Ordinal);
         d.IndiceValor = pos.TryGetValue(ColValorNb, out var iv) ? iv : -1;
@@ -353,6 +368,8 @@ public sealed class AplicacaoService
                 Estagio = p.Texto(row, c.Est),
                 Status = (p.Texto(row, c.Sta) is { Length: > 0 } st ? st : p.Texto(row, c.Est)).Trim(),
                 BuOrigem = iBuOrigem >= 0 ? (l.Valores[iBuOrigem] ?? "").Trim() : "",
+                CreditCheck = !nb && iCredit >= 0 ? (l.Valores[iCredit] ?? "").Trim() : "",
+                Notas = !nb && iNotes >= 0 ? (l.Valores[iNotes] ?? "").Trim() : "",
                 Chave = chave,
                 Referencia = nb ? "" : (c.Ref >= 0 && p.Texto(row, c.Ref) is { Length: > 0 } rf ? rf.Trim() : chave),
                 Aplicador = apl != "" ? apl : l.Aplicador,

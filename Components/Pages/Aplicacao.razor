@@ -90,6 +90,7 @@ else if (_dados is { } d)
         <MultiFilter Label="Aplicador" AllText="Todos" Options="Aplicadores" Selected="_aplicadores" OnChanged="StateHasChanged" />
         <MultiFilter Label="Vendedor" AllText="Todos" Options="Vendedores" Selected="_vendedores" OnChanged="StateHasChanged" />
         <MultiFilter Label="Status" AllText="Todos" Options="Statuses" Selected="_status" OnChanged="StateHasChanged" />
+        <MultiFilter Label="Credit check" AllText="Todos" Options="Creditos" Selected="_creditos" OnChanged="StateHasChanged" />
         <label class="flt-toggle @(_soAtrasadas ? "on" : "")" title="Só as propostas atrasadas: sem data de envio (Actual em branco), prazo do cliente (Due) já passado e não fechadas no CRM"><input type="checkbox" @bind="_soAtrasadas" />@Icons.Svg("alert")<span>Atrasadas</span></label>
         <label class="flt-toggle @(_soPendentes ? "on" : "")" title="Só as propostas pendentes de envio (Actual em branco) e não fechadas no CRM"><input type="checkbox" @bind="_soPendentes" />@Icons.Svg("clock")<span>Pendentes</span></label>
         <label class="flt-toggle @(_soIc ? "on" : "")" title="Só as propostas com origem intercompany: BU de origem preenchida (AFM, BU_IC_FR ou BU_RFQ_IC)"><input type="checkbox" @bind="_soIc" />@Icons.Svg("layers")<span>Origem IC</span></label>
@@ -112,7 +113,7 @@ else if (_dados is { } d)
                 <div class="fb-sum"><span class="fb-sum-k">Valor TOTAL</span><span class="fb-sum-v pos">@Fmt.Brl(Linhas.Sum(l => l.ValorBrl))</span></div>
             }
         </div>
-        @if (_busca != "" || _origem != "" || _vendedores.Count > 0 || _aplicadores.Count > 0 || _status.Count > 0 || _soAtrasadas || _soPendentes || _soIc || _semRevisoes || _ano != "" || _meses.Count > 0 || _de is not null || _ate is not null)
+        @if (_busca != "" || _origem != "" || _vendedores.Count > 0 || _aplicadores.Count > 0 || _status.Count > 0 || _creditos.Count > 0 || _soAtrasadas || _soPendentes || _soIc || _semRevisoes || _ano != "" || _meses.Count > 0 || _de is not null || _ate is not null)
         {
             <button class="btn-link" @onclick="Limpar">@Icons.Svg("x")Limpar filtros</button>
         }
@@ -344,6 +345,14 @@ else if (_dados is { } d)
             <div class="fact"><div class="fact-label">Prazo do cliente (Due)</div><div class="fact-value">@(p.Due is { } due ? due.ToString("dd/MM/yyyy") : "—")</div></div>
             <div class="fact"><div class="fact-label">GM</div><div class="fact-value">@(p.Gm is { } gm ? Fmt.Pct(gm, 1) : "—")</div></div>
         </div>
+        @if (p.Origem == "AFM")
+        {
+            @* Pedido da área: as duas colunas do AFM bem à vista na proposta. *@
+            <div class="afm-destaque">
+                <div class="afm-dq"><span class="afm-dq-k">Credit Check Status <small>AFM · coluna AR</small></span>@ChipCredito(p.CreditCheck)</div>
+                <div class="afm-dq afm-dq-notas"><span class="afm-dq-k">Notes <small>AFM · coluna AS</small></span><p>@(string.IsNullOrWhiteSpace(p.Notas) ? "—" : p.Notas)</p></div>
+            </div>
+        }
 
         @* Todas as colunas da tabela, na ordem escolhida pelo usuário, com o título do AFM. *@
         <dl>
@@ -510,7 +519,7 @@ else if (_dados is { } d)
     // refeitas sobre a base inteira a cada desenho da página (e mais de uma vez
     // por filtro), o que pesava em todo clique.
     private AplicacaoService.Dados? _opcoesDe;
-    private List<string> _optVend = new(), _optApl = new(), _optSta = new();
+    private List<string> _optVend = new(), _optApl = new(), _optSta = new(), _optCred = new();
     private List<int> _optAnos = new();
     private void PrepararOpcoes()
     {
@@ -521,11 +530,18 @@ else if (_dados is { } d)
         _optApl = Nomes(linhas, l => l.Aplicador);
         _optSta = linhas.Where(l => _setorFixo == "" || l.Origem == _setorFixo).Select(StatusDe)
             .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s == SemStatus).ThenBy(s => s, StringComparer.CurrentCultureIgnoreCase).ToList();
+        _optCred = linhas.Where(l => l.Origem == "AFM").Select(CreditoDe).Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(s => s == SemCredito).ThenBy(s => s, StringComparer.CurrentCultureIgnoreCase).ToList();
         _optAnos = linhas.Select(DataPeriodo).Where(x => x is not null).Select(x => x!.Value.Year).Distinct().OrderByDescending(a => a).ToList();
     }
     private IEnumerable<string> Vendedores { get { PrepararOpcoes(); return _optVend; } }
     private IEnumerable<string> Aplicadores { get { PrepararOpcoes(); return _optApl; } }
     private IEnumerable<string> Statuses { get { PrepararOpcoes(); return _optSta; } }
+    // Credit Check Status (AFM · coluna AR). O NB não tem a coluna: fica em "(sem status)".
+    private HashSet<string> _creditos = new(StringComparer.OrdinalIgnoreCase);
+    private const string SemCredito = "(sem status)";
+    private static string CreditoDe(AplicacaoService.Linha l) => string.IsNullOrWhiteSpace(l.CreditCheck) ? SemCredito : l.CreditCheck.Trim();
+    private IEnumerable<string> Creditos { get { PrepararOpcoes(); return _optCred; } }
     private static List<string> Nomes(List<AplicacaoService.Linha> linhas, Func<AplicacaoService.Linha, string> pega) =>
         linhas.Select(pega).Where(s => !string.IsNullOrWhiteSpace(s))
             .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s, StringComparer.CurrentCultureIgnoreCase).ToList();
@@ -547,7 +563,8 @@ else if (_dados is { } d)
     private string ChaveFiltros() => string.Join("\u0001", _setorFixo, _origem, _soAtrasadas, _soPendentes, _soIc, _semRevisoes,
         _ano, _de?.ToString("yyyyMMdd") ?? "", _ate?.ToString("yyyyMMdd") ?? "", _busca, DateTime.Today.ToString("yyyyMMdd"),
         string.Join("\u0002", _vendedores.OrderBy(x => x)), string.Join("\u0002", _aplicadores.OrderBy(x => x)),
-        string.Join("\u0002", _status.OrderBy(x => x)), string.Join("\u0002", _meses.OrderBy(x => x)));
+        string.Join("\u0002", _status.OrderBy(x => x)), string.Join("\u0002", _meses.OrderBy(x => x)),
+        string.Join("\u0002", _creditos.OrderBy(x => x)));
 
     private List<AplicacaoService.Linha> Linhas
     {
@@ -572,6 +589,7 @@ else if (_dados is { } d)
             if (_vendedores.Count > 0) q = q.Where(l => _vendedores.Contains(l.Vendedor));
             if (_aplicadores.Count > 0) q = q.Where(l => _aplicadores.Contains(l.Aplicador));
             if (_status.Count > 0) q = q.Where(l => _status.Contains(StatusDe(l)));
+            if (_creditos.Count > 0) q = q.Where(l => _creditos.Contains(CreditoDe(l)));
             if (_soAtrasadas) q = q.Where(Atrasada);
             if (_soPendentes) q = q.Where(Pendente);
             if (_soIc) q = q.Where(l => l.BuOrigem != "");
@@ -627,7 +645,7 @@ else if (_dados is { } d)
         _limpezas++;
         _busca = ""; _origem = ""; _soAtrasadas = false; _soPendentes = false; _soIc = false; _semRevisoes = false;
         _de = _ate = null; _ano = ""; _meses.Clear();
-        _vendedores.Clear(); _aplicadores.Clear(); _status.Clear();
+        _vendedores.Clear(); _aplicadores.Clear(); _status.Clear(); _creditos.Clear();
     }
 
     // ---- ordem das colunas (arrastar o cabeçalho) ------------------------------
@@ -666,12 +684,35 @@ else if (_dados is { } d)
 
     private static List<AplicacaoService.Coluna> MontarColunas(AplicacaoService.Dados d, string[] ordem)
     {
-        if (ordem.Length == 0) return d.Colunas;
         var pos = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < ordem.Length; i++) pos.TryAdd(ordem[i], i);
-        return d.Colunas.Select((c, i) => (c, k: pos.TryGetValue(c.Letra, out var p) ? p : ordem.Length + i))
-                        .OrderBy(x => x.k).Select(x => x.c).ToList();
+        var lista = ordem.Length == 0 ? d.Colunas.ToList()
+            : d.Colunas.Select((c, i) => (c, k: pos.TryGetValue(c.Letra, out var p) ? p : ordem.Length + i))
+                       .OrderBy(x => x.k).Select(x => x.c).ToList();
+        // Credit Check Status e Notes (AFM) são importantes: se a pessoa ainda não
+        // escolheu onde ficam, entram logo depois do número da proposta, não no fim.
+        var destaque = lista.Where(c => (c.Letra == AplicacaoService.ColCreditCheck || c.Letra == AplicacaoService.ColNotes) && !pos.ContainsKey(c.Letra)).ToList();
+        if (destaque.Count == 0) return lista;
+        foreach (var c in destaque) lista.Remove(c);
+        var iNum = lista.FindIndex(c => OpportunityImporter.Normalizar(c.Rotulo) is "quotenumber" or "quote number" or "proposta" or "proposal");
+        lista.InsertRange(iNum >= 0 ? iNum + 1 : 0, destaque.OrderBy(c => c.Letra == AplicacaoService.ColNotes));
+        return lista;
     }
+
+    // Credit Check Status como etiqueta colorida: aprovado (verde), pendente
+    // (âmbar), bloqueado/recusado (vermelho); outros valores em cinza.
+    private static string CreditoCss(string? v)
+    {
+        var t = OpportunityImporter.Normalizar(v ?? "");
+        if (t == "") return "";
+        if (new[] { "reject", "recus", "block", "bloq", "hold", "denied", "negad", "fail", "declin", "suspen" }.Any(t.Contains)) return "cc-neg";
+        if (new[] { "pend", "wait", "aguard", "progress", "review", "analis", "request", "solicit", "open", "submit" }.Any(t.Contains)) return "cc-warn";
+        if (new[] { "approv", "aprov", "ok", "releas", "liberad", "clear", "pass", "accept", "done", "complet" }.Any(t.Contains)) return "cc-pos";
+        return "cc-neu";
+    }
+    private static RenderFragment ChipCredito(string? v) => string.IsNullOrWhiteSpace(v)
+        ? @<span class="muted">—</span>
+        : @<span class="cc-chip @CreditoCss(v)" title="Credit Check Status (AFM · coluna AR)">@v!.Trim()</span>;
 
     /// <summary>Nova ordem depois de arrastar um cabeçalho (chamado pelo JS).</summary>
     [JSInvokable]
@@ -729,7 +770,7 @@ else if (_dados is { } d)
                 if (col.Indice == d.IndiceValor) max = d.Linhas.Count == 0 ? 8 : d.Linhas.Max(l => Fmt.Brl(l.ValorBrl).Length);
                 else foreach (var l in d.Linhas) { var n = l.Valores[col.Indice]?.Length ?? 0; if (n > max) max = n; }
                 var cab = (col.Rotulo ?? "").Length * 8 + 30;      // cabeçalho em maiúsculas, com folga para a seta
-                _larg[col.Indice] = Math.Max(cab, Math.Min(max, 60) * 7 + 26);
+                _larg[col.Indice] = col.Letra == AplicacaoService.ColNotes ? 300 : Math.Max(cab, Math.Min(max, 60) * 7 + 26);
             }
         }
         return _larg.TryGetValue(c.Indice, out var px) ? px : 80;
@@ -813,6 +854,14 @@ else if (_dados is { } d)
                             if (c.Indice == d.IndiceValor)
                             {
                                 <td class="right num">@Fmt.Brl(l.ValorBrl)</td>
+                            }
+                            else if (c.Letra == AplicacaoService.ColCreditCheck)
+                            {
+                                <td class="nowrap">@ChipCredito(l.Valores[c.Indice])</td>
+                            }
+                            else if (c.Letra == AplicacaoService.ColNotes)
+                            {
+                                <td class="td-notas" title="@l.Valores[c.Indice]">@(string.IsNullOrWhiteSpace(l.Valores[c.Indice]) ? "—" : l.Valores[c.Indice])</td>
                             }
                             else
                             {
@@ -1528,7 +1577,8 @@ else if (_dados is { } d)
             <span class="tri-grip">@Icons.Svg("grip")</span>
             <span class="setor-tag setor-@l.Origem.ToLower()">@l.Origem</span>
             <b class="tri-num">@Traco(l.Chave)</b>
-            <span class="tris-cli" title="@planta">@planta</span>
+            @if (l.CreditCheck != "") { @ChipCredito(l.CreditCheck) }
+            <span class="tris-cli" title="@(planta + (l.Notas != "" ? " · Notes: " + l.Notas : ""))">@planta</span>
             <span class="tris-pes" title="@(vendedor ? "Vendedor" : "Aplicador")">@Traco(vendedor ? l.Vendedor : l.Aplicador)</span>
             <span class="tri-dias" title="Dias de atraso desde o Due">@dias <small>d</small></span>
             @if (vendedor)
@@ -1559,6 +1609,13 @@ else if (_dados is { } d)
             @if (planta != "" || l.Country != "")
             {
                 <div class="tri-cli">@Icons.Svg("customers")<span>@planta@(planta != "" && l.Country != "" ? " · " : "")@l.Country</span></div>
+            }
+            @if (l.CreditCheck != "" || l.Notas != "")
+            {
+                <div class="tri-afm">
+                    @if (l.CreditCheck != "") { <span class="tri-afm-k">Credit check</span>@ChipCredito(l.CreditCheck) }
+                    @if (l.Notas != "") { <div class="tri-notas" title="Notes (AFM · coluna AS): @l.Notas">@Icons.Svg("edit")<span>@l.Notas</span></div> }
+                </div>
             }
             <div class="tri-pess">
                 <span class="@(vendedor ? "" : "forte")" title="Aplicador">@Icons.Svg("tool")@Traco(l.Aplicador)</span>
