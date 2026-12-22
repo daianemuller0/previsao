@@ -1,4 +1,5 @@
 @page "/aplicacao"
+@page "/aplicacao/{Secao}"
 @attribute [Authorize(Roles = "admin,gestor_afm")]
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inject AplicacaoService Aplic
@@ -6,6 +7,7 @@
 @inject ChartPrefsRepository ChartPrefs
 @inject ColumnPrefsRepository ColPrefs
 @inject IJSRuntime JS
+@inject NavigationManager Nav
 @implements IDisposable
 
 <div class="breadcrumbs"><span>Comercial</span><span class="sep">/</span><span class="strong" style="color:var(--text-2)">Aplicação</span></div>
@@ -443,7 +445,22 @@ else if (_dados is { } d)
         finally { _lendo = false; }
     }
 
-    private void TrocarAba(string aba) { _aba = aba; }
+    // A sub-guia Controle tem endereço próprio (/aplicacao/controle), para
+    // aparecer no menu lateral debaixo de Aplicação. Mesma página, mesmos dados.
+    [Parameter] public string? Secao { get; set; }
+    protected override void OnParametersSet()
+    {
+        if (string.Equals(Secao, "controle", StringComparison.OrdinalIgnoreCase)) _aba = "controle";
+        else if (_aba == "controle") _aba = "desempenho";
+    }
+
+    private void TrocarAba(string aba)
+    {
+        var noControle = string.Equals(Secao, "controle", StringComparison.OrdinalIgnoreCase);
+        if (aba == "controle") { if (!noControle) Nav.NavigateTo("/aplicacao/controle"); _aba = aba; return; }
+        _aba = aba;
+        if (noControle) Nav.NavigateTo("/aplicacao");
+    }
 
     // ---- painel montável (mesmo mecanismo da Visão Executiva) ---------------
     private DotNetObjectReference<Aplicacao>? _ref;
@@ -761,15 +778,31 @@ else if (_dados is { } d)
     // Cabeçalhos: arrastar move a coluna; a borda direita ajusta a largura (guardada no
     // navegador, a mesma para todas as tabelas da tela); clicar numa coluna de data ordena.
     //
-    // Desempenho: só as linhas visíveis são desenhadas (Virtualize). Com milhares
-    // de propostas, desenhar todas punha centenas de milhares de elementos na
-    // página e cada clique, filtro ou rolagem travava.
+    // Desempenho: cada tabela desenha as primeiras linhas (100; 200 na Tabela de
+    // dados) e oferece "Mostrar mais" / "Mostrar todas". Com milhares de
+    // propostas, desenhar todas punha centenas de milhares de elementos na
+    // página e cada clique, filtro ou rolagem travava. (O desenho "só do que
+    // está visível" dependia de um recurso do navegador que falhava em algumas
+    // máquinas: as tabelas ficavam vazias.)
+    private readonly Dictionary<string, int> _limite = new();
+    private string _limiteChave = "";
+    private int Limite(string id)
+    {
+        var chave = ChaveFiltros();
+        if (chave != _limiteChave) { _limite.Clear(); _limiteChave = chave; }   // filtro novo: volta ao começo
+        return _limite.TryGetValue(id, out var n) ? n : (id == "dados" ? 200 : 100);
+    }
+    private void MostrarMais(string id, int total) => _limite[id] = Math.Min(total, Limite(id) + (id == "dados" ? 500 : 200));
+    private void MostrarTodas(string id, int total) => _limite[id] = Math.Max(total, 1);
     private RenderFragment TabelaCore(string id, AplicacaoService.Dados d, List<AplicacaoService.Linha> rows, string altura,
                                   string? colunaExtra, Func<AplicacaoService.Linha, string>? extra, string classeLinha)
     {
         var cols = Colunas(d);
         var due = DueFixo(d);
         var datas = ColunasData(d);
+        var lim = Limite(id);
+        var visiveis = rows.Count > lim ? rows.Take(lim).ToList() : rows;
+        var nCols = d.Colunas.Count + (colunaExtra is not null ? 2 : 1) + (due ? 1 : 0);
         RenderFragment<AplicacaoService.Linha> linha = l =>
                     @<tr class="clickable @classeLinha" title="Dois cliques abrem a proposta" @ondblclick="() => _detalhe = l">
                         <td class="center"><span class="setor-tag setor-@l.Origem.ToLower()">@l.Origem</span></td>
@@ -815,7 +848,15 @@ else if (_dados is { } d)
                     </tr>
                 </thead>
                 <tbody>
-                    <Virtualize Items="rows" ItemContent="linha" ItemSize="31" OverscanCount="25" SpacerElement="tr" />
+                    @foreach (var l in visiveis) { @linha(l) }
+                    @if (rows.Count > visiveis.Count)
+                    {
+                        <tr class="tbl-mais"><td colspan="@nCols">
+                            <span>Mostrando @visiveis.Count.ToString("N0", _pt) de @rows.Count.ToString("N0", _pt)</span>
+                            <button class="btn-ghost sm" @onclick="() => MostrarMais(id, rows.Count)">Mostrar mais</button>
+                            <button class="btn-link" @onclick="() => MostrarTodas(id, rows.Count)">Mostrar todas</button>
+                        </td></tr>
+                    }
                     @if (rows.Count == 0)
                     {
                         <tr><td colspan="@(d.Colunas.Count + (colunaExtra is not null ? 2 : 1) + (due ? 1 : 0))" class="empty">Nenhuma linha no recorte.</td></tr>
@@ -1363,7 +1404,8 @@ else if (_dados is { } d)
                             </div>
                         }
                         <div class="tri-list">
-                            <Virtualize Items="aplVis" ItemContent="@(x => Cartao(x.L, x.Dias, false, hoje))" ItemSize="140" OverscanCount="6" />
+                            @foreach (var x in aplVis.Take(Limite("ctl-apl"))) { @Cartao(x.L, x.Dias, false, hoje) }
+                            @MaisTriagem("ctl-apl", aplVis.Count)
                             @if (aplVis.Count == 0)
                             {
                                 <div class="tri-vazio">@Icons.Svg("check")<span>@(totalApl == 0 ? "Nenhuma atrasada na conta do aplicador." : "Nada com esse filtro.")</span></div>
@@ -1399,7 +1441,8 @@ else if (_dados is { } d)
                             </div>
                         }
                         <div class="tri-list">
-                            <Virtualize Items="venVis" ItemContent="@(x => Cartao(x.L, x.Dias, true, hoje))" ItemSize="170" OverscanCount="6" />
+                            @foreach (var x in venVis.Take(Limite("ctl-ven"))) { @Cartao(x.L, x.Dias, true, hoje) }
+                            @MaisTriagem("ctl-ven", venVis.Count)
                             @if (totalVen == 0)
                             {
                                 <div class="tri-alvo">
@@ -1446,7 +1489,8 @@ else if (_dados is { } d)
                     <section class="tris-col tri-apl" data-tri-zone="apl" @ondragover:preventDefault="true" @ondrop="() => Soltar(false, todas)">
                         <header class="tris-h">@Icons.Svg("tool")<b>Atraso do aplicador</b><span class="tri-count">@apl.Count</span></header>
                         <div class="tris-list">
-                            <Virtualize Items="apl" ItemContent="@(x => LinhaSimples(x.L, x.Dias, false))" ItemSize="38" OverscanCount="12" />
+                            @foreach (var x in apl.Take(Limite("tri-apl"))) { @LinhaSimples(x.L, x.Dias, false) }
+                            @MaisTriagem("tri-apl", apl.Count)
                             @if (apl.Count == 0) { <div class="tri-vazio">@Icons.Svg("check")<span>Nenhuma atrasada na conta do aplicador.</span></div> }
                         </div>
                         <div class="tri-drop-hint">@Icons.Svg("arrow-left")Solte aqui para voltar ao aplicador</div>
@@ -1454,7 +1498,8 @@ else if (_dados is { } d)
                     <section class="tris-col tri-ven" data-tri-zone="ven" @ondragover:preventDefault="true" @ondrop="() => Soltar(true, todas)">
                         <header class="tris-h">@Icons.Svg("user")<b>Atraso do vendedor</b><span class="tri-count">@ven.Count</span></header>
                         <div class="tris-list">
-                            <Virtualize Items="ven" ItemContent="@(x => LinhaSimples(x.L, x.Dias, true))" ItemSize="38" OverscanCount="12" />
+                            @foreach (var x in ven.Take(Limite("tri-ven"))) { @LinhaSimples(x.L, x.Dias, true) }
+                            @MaisTriagem("tri-ven", ven.Count)
                             @if (ven.Count == 0) { <div class="tris-alvo">@Icons.Svg("grip")<span>Arraste para cá as atrasadas por causa do vendedor</span></div> }
                         </div>
                         <div class="tri-drop-hint">@Icons.Svg("arrow-right")Solte aqui: atraso do vendedor</div>
@@ -1462,6 +1507,15 @@ else if (_dados is { } d)
                 </div>
             }
         </div>;
+    }
+
+    private RenderFragment MaisTriagem(string id, int total)
+    {
+        var lim = Limite(id);
+        if (total <= lim) return @<text></text>;
+        return @<div class="tri-mais"><span>Mostrando @lim de @total</span>
+            <button class="btn-link" @onclick="() => MostrarMais(id, total)">Mostrar mais</button>
+            <button class="btn-link" @onclick="() => MostrarTodas(id, total)">Todas</button></div>;
     }
 
     private RenderFragment LinhaSimples(AplicacaoService.Linha l, int dias, bool vendedor)

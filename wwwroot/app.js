@@ -1350,37 +1350,3 @@ window.colResize = (function () {
     document.addEventListener('dragend', limpar);
 })();
 
-
-// ---------------------------------------------------------------------------
-// Tabelas com linhas desenhadas aos poucos (Virtualize): no layout automático,
-// a largura de cada coluna depende das linhas que estão na tela, e ela mudaria
-// a cada rolagem. Aqui a largura já vista vira a mínima da coluna (por chave
-// do cabeçalho), então a coluna só cresce, nunca encolhe enquanto se rola.
-// ---------------------------------------------------------------------------
-window.appTravaLarguras = function (wrapId) {
-    const w = document.getElementById(wrapId);
-    if (!w) return;
-    function travar() {
-        const t = w.querySelector('table');
-        if (!t) return;
-        const m = t.__lw || (t.__lw = {});
-        t.querySelectorAll('thead th').forEach((th, i) => {
-            const k = th.getAttribute('data-key') || ('#' + i);
-            if (th.style.width) return;                      // largura escolhida pela pessoa
-            const atual = th.getBoundingClientRect().width;
-            if (atual > (m[k] || 0)) m[k] = Math.ceil(atual);
-            th.style.minWidth = m[k] + 'px';
-        });
-    }
-    travar();
-    // As linhas novas chegam com a rolagem (sem passar pelo componente pai).
-    if (!w.__lwScroll) {
-        let pend = false;
-        w.__lwScroll = true;
-        w.addEventListener('scroll', () => {
-            if (pend) return;
-            pend = true;
-            setTimeout(() => { pend = false; travar(); }, 200);
-        }, { passive: true });
-    }
-};

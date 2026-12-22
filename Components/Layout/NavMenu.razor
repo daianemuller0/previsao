@@ -34,7 +34,7 @@
             }
             @foreach (var it in items)
             {
-                <a class="nav-item @(IsActive(it.Route) ? "active" : "")" href="@it.Route" title="@it.Label">
+                <a class="nav-item @(it.Sub ? "nav-sub" : "") @(IsActive(it.Route) ? "active" : "")" href="@it.Route" title="@it.Label">
                     @Icons.Svg(it.Icon, "nav-ico")
                     <span>@it.Label</span>
                 </a>
@@ -60,7 +60,8 @@
     private string _role = HowdenSalesForecast.Models.AccessRoles.Admin;
     private string? AppLogo => Brand.Get(HowdenSalesForecast.Data.BrandRepository.AppLogo);
 
-    private record NavItem(string Key, string Route, string Icon, string Label);
+    // Sub = sub-guia (aparece recuada, debaixo da guia de cima).
+    private record NavItem(string Key, string Route, string Icon, string Label, bool Sub = false);
     private record NavGroup(string Name, NavItem[] Items);
 
     private static readonly NavGroup[] Groups =
@@ -74,6 +75,7 @@
             new NavItem("resumo", "/resumo-executivo", "globe", "Resumo Executivo"),
             new NavItem("apresentacao", "/apresentacao-executiva", "bar-chart", "Gerar Apresentação Executiva"),
             new NavItem("aplicacao", "/aplicacao", "analysis", "Aplicação"),
+            new NavItem("aplicacao", "/aplicacao/controle", "review", "Controle", Sub: true),
         }),
         new("Comercial", new[]
         {
@@ -126,6 +128,8 @@
         var path = "/" + rel.TrimEnd('/');
 
         if (route == "/executivo" && path == "/") return true;
+        // Aplicação e a sub-guia Controle (/aplicacao/controle): só uma acesa por vez.
+        if (route == "/aplicacao" && path.StartsWith("/aplicacao/controle", StringComparison.OrdinalIgnoreCase)) return false;
         // "/oportunidades/123" conta como Oportunidades; "/oportunidades-x", não.
         return path.Equals(route, StringComparison.OrdinalIgnoreCase)
             || path.StartsWith(route + "/", StringComparison.OrdinalIgnoreCase);
